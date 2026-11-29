@@ -123,6 +123,7 @@ function nativeInbox() { // app nativa: «Abrir con» y «Compartir»
 /* ---------------- Arranque ---------------- */
 (async function init() {
   try { Object.assign(settings, (await DB.get('kv', 'settings')) || {}); } catch (e) {}
+  if (typeof labApply === 'function') labApply(); // estilo de etiquetas y marcadores guardado
   if (settings.view) map.setView([settings.view[0], settings.view[1]], settings.view[2]);
   await setBase(settings.base in BASES ? settings.base : 'pnoa');
   try {

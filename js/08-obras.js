@@ -110,7 +110,7 @@ async function buildObraPackage(id, opts = {}) {
     const base = `multimedia/${dir}/${safeName(owner).slice(0, 48)}`; let path, k = 0;
     do { path = `${base}${k ? '_' + k : ''}_${i + 1}.${extFor(m)}`; k++; } while (usedPaths.has(path));
     usedPaths.add(path); Z.file(path, m.blob, { compression: 'STORE' }); // las fotos ya van comprimidas
-    return { archivo: path, tipo: { photo: 'foto', video: 'video', audio: 'audio' }[m.kind], mime: m.mime, fecha: m.t ? new Date(m.t).toISOString() : undefined };
+    return { archivo: path, tipo: { photo: 'foto', video: 'video', audio: 'audio' }[m.kind], mime: m.mime, fecha: m.t ? new Date(m.t).toISOString() : undefined, origen: m.from || undefined };
   }).filter(Boolean);
   const capas = lays.map(r => {
     const c = { id: r.id, tipo: r.type || 'kml', nombre: r.name, carpeta: folderOf(r), orden: r.order || 0, visible: !!r.visible, opacidad: r.opacity ?? 1, creada: new Date(r.created || Date.now()).toISOString() };
@@ -234,7 +234,7 @@ async function importObraPackage(file, zipIn, iopts = {}) {
       const f = zip.file(pre + m.archivo); if (!f) continue;
       const ext = m.archivo.split('.').pop().toLowerCase();
       const kind = { foto: 'photo', video: 'video', audio: 'audio' }[m.tipo] || 'photo';
-      out.push({ id: uid(), kind, blob: new Blob([await f.async('arraybuffer')], { type: m.mime || MIME_EXT[ext] || '' }), mime: m.mime || MIME_EXT[ext] || '', t: Date.parse(m.fecha) || Date.now() });
+      out.push({ id: uid(), kind, blob: new Blob([await f.async('arraybuffer')], { type: m.mime || MIME_EXT[ext] || '' }), mime: m.mime || MIME_EXT[ext] || '', t: Date.parse(m.fecha) || Date.now(), ...(m.origen ? { from: m.origen } : {}) });
     }
     return out;
   };

@@ -122,7 +122,7 @@ async function renderDrawer() {
     <h3>Mapa base</h3>
     ${Object.entries(BASES).map(([id, b]) => `<label class="opt"><input type="radio" name="base" value="${id}" ${settings.base === id ? 'checked' : ''}>${esc(b.name)}</label>`).join('')}
     <h3>Mis anotaciones (${own.length})</h3>
-    ${own.length ? own.slice(0, 50).map(n => `<div class="nrow" data-note="${n.id}"><span class="pin ${noteType(n)}" style="transform:scale(.7)"><span></span>${ICON[noteType(n)]}</span>
+    ${own.length ? own.slice(0, 50).map(n => `<div class="nrow" data-note="${n.id}"><span class="pin ${noteType(n)}${isImported(n) ? ' imp' : ''}" style="transform:scale(.7)"><span></span>${ICON[noteType(n)]}</span>
       <span class="t"><b>${esc(n.title)}</b><small>${fmtDate(n.created)} · ${(n.media || []).length} archivos</small></span></div>`).join('')
       : '<p class="empty">Mantén pulsado en el mapa o usa el botón naranja para crear la primera.</p>'}
     <h3>Informes y datos</h3>
@@ -154,6 +154,7 @@ async function renderDrawer() {
     <label class="opt"><input type="checkbox" id="chkLive" ${settings.livePK !== false ? 'checked' : ''}>PK en directo: con el GPS activo, muestra la traza, el PK y el margen donde estás</label>
     <div class="field tech"><label for="selPkStep">Calibración general de los KML (distancia entre PK)</label><select id="selPkStep">${pkStepOptions(settings.pkStep || PK_STEP, false)}</select></div>
     <label class="opt"><input type="checkbox" id="chkStamp" ${settings.stamp ? 'checked' : ''}>Sellar fecha y coordenadas en las fotos que hago</label>
+    <button class="btn full" id="btnEstilos" style="margin-top:8px">Etiquetas y marcadores: color, tamaño y forma…</button>
     </details>
     <div class="version"><span>OBRA-GIS <b>v${APP_VERSION}</b> · ${NATIVE ? 'app Android' : 'versión web'}</span><button class="mini" data-t="news" type="button">Novedades</button><button class="mini" data-t="lic" type="button">Licencia</button><button class="mini" data-t="upd" type="button">Buscar actualización</button></div>
     <p class="hint">${storage}</p>`;
@@ -248,6 +249,7 @@ async function renderDrawer() {
   d.querySelector('[data-t=offline]').onclick = () => { closeDrawer(); offlineSheet(); };
   const sel = $('#selTravel'); sel.value = settings.travel; sel.onchange = () => { settings.travel = sel.value; saveSettings(); };
   $('#chkStamp').onchange = e => { settings.stamp = e.target.checked; saveSettings(); };
+  $('#btnEstilos').onclick = () => estilosSheet();
   $('#chkPK').onchange = e => { settings.pk = e.target.checked; saveSettings(); drawPK(); };
   $('#chkPKsub').onchange = e => { settings.pkSub = e.target.checked; saveSettings(); drawPK(); };
   $('#chkLive').onchange = e => { settings.livePK = e.target.checked; saveSettings(); livePkT = 0; updateLivePK(); };

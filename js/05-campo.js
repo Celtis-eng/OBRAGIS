@@ -118,9 +118,11 @@ async function processImage(file, at, stamp = settings.stamp) {
 const notes = new Map();       // id → nota
 const noteMarkers = new Map(); // id → marcador
 const noteType = n => (n.media && n.media[0] ? n.media[0].kind : 'note');
-const pinIcon = (type, dir) => L.divIcon({
+// Foto importada: viene de una capa de fotos (con GPS o por marca de agua) o se añadió desde la galería
+const isImported = n => !!(n && n.media && n.media[0] && n.media[0].kind === 'photo' && (n.media[0].from === 'galeria' || (n.layerId && (() => { const e = layers.get(n.layerId); return e && isPointLayer(e.rec); })())));
+const pinIcon = (type, dir, n) => L.divIcon({
   className: '',
-  html: `<div class="pin ${type}">${dir != null ? `<svg class="cone" viewBox="-20 -20 40 40" style="transform:rotate(${Math.round(dir)}deg)"><path d="M0 0L-10-19A21 21 0 0 1 10-19Z"/></svg>` : ''}<span></span>${ICON[type] || ICON.note}</div>`,
+  html: `<div class="pin ${type}${isImported(n) ? ' imp' : ''}">${n && n.title ? `<i class="ntl">${esc(n.title)}</i>` : ''}${dir != null ? `<svg class="cone" viewBox="-20 -20 40 40" style="transform:rotate(${Math.round(dir)}deg)"><path d="M0 0L-10-19A21 21 0 0 1 10-19Z"/></svg>` : ''}<span></span>${ICON[type] || ICON.note}</div>`,
   iconSize: [34, 42], iconAnchor: [17, 40],
 });
 
@@ -130,10 +132,10 @@ function drawNote(n) {
   if (layerVisible(gid) && !map.hasLayer(g)) g.addTo(map);
   let m = noteMarkers.get(n.id);
   if (!m) {
-    m = L.marker([n.lat, n.lng], { icon: pinIcon(noteType(n), n.dir) }).addTo(g);
+    m = L.marker([n.lat, n.lng], { icon: pinIcon(noteType(n), n.dir, n) }).addTo(g);
     m.on('click', e => { L.DomEvent.stop(e); if (drawing && !drawing.gps) return addDrawPt(L.latLng(e && e.latlng ? e.latlng : e)); if (slopePick || actPick || widthPick || offPick || calcPick) return slopePickPoint(e.latlng); if (measure) return addMeasurePt(e.latlng); viewNote(n.id); });
     noteMarkers.set(n.id, m);
-  } else { m.setLatLng([n.lat, n.lng]).setIcon(pinIcon(noteType(n), n.dir)); }
+  } else { m.setLatLng([n.lat, n.lng]).setIcon(pinIcon(noteType(n), n.dir, n)); }
 }
 function removeNoteMarker(id) {
   const m = noteMarkers.get(id); if (!m) return;
@@ -216,13 +218,13 @@ function renderEditor() {
   };
   b.querySelector('[data-a=photo]').onclick = () => { syncDraft(); capture('inPhoto', addMedia); };
   b.querySelector('[data-a=video]').onclick = () => { syncDraft(); capture('inVideo', addMedia); };
-  b.querySelector('[data-a=gallery]').onclick = () => { syncDraft(); capture('inGallery', addMedia); };
+  b.querySelector('[data-a=gallery]').onclick = () => { syncDraft(); capture('inGallery', fs => addMedia(fs, 'galeria')); };
   b.querySelector('[data-a=audio]').onclick = toggleRecord;
   b.querySelector('[data-a=save]').onclick = saveDraft;
   const del = b.querySelector('[data-a=delete]');
   if (del) del.onclick = () => deleteNote(d.id);
 }
-async function addMedia(files) {
+async function addMedia(files, from) {
   if (!draft) return;
   syncDraft();
   for (const f of files) {
@@ -230,7 +232,7 @@ async function addMedia(files) {
     if (!kind) { toast(f.name + ': tipo de archivo no admitido'); continue; }
     let blob = kind === 'photo' ? await processImage(f, draft) : f;
     if (kind === 'photo') blob = await writeExif(blob, { lat: draft.lat, lng: draft.lng, date: Date.now(), desc: draft.title || 'OBRA-GIS' });
-    draft.media.push({ id: uid(), kind, blob, mime: blob.type || f.type, t: Date.now() });
+    draft.media.push({ id: uid(), kind, blob, mime: blob.type || f.type, t: Date.now(), ...(from ? { from } : {}) });
   }
   renderEditor();
 }

@@ -807,6 +807,43 @@ async function ronda1203() { // 1.20.3: seguir mi posición, longitudes y huecos
   await browser.close();
 }
 
+async function estilos() { // 1.20.5: etiquetas y marcadores configurables; fotos importadas con su propio color
+  const { browser, page: p, errores } = await abrir({ ancho: 400, alto: 820 });
+  await p.setInputFiles('#inKml', [DATOS + 'pendientes_rangos.kml']); await esperar(700);
+  const r = await p.evaluate(async () => {
+    const e = [...layers.values()][0], f = e.feats[0], q = pointAtPK(f, 300);
+    map.setView([q.lat, q.lng], 16); await new Promise(r => setTimeout(r, 400));
+    const blob = new Blob([new Uint8Array([255, 216, 255])], { type: 'image/jpeg' });
+    const hecha = { id: uid(), obraId: settings.activeObra, lat: q.lat, lng: q.lng, title: 'Hecha', text: '', created: Date.now(), media: [{ id: uid(), kind: 'photo', blob, mime: 'image/jpeg', t: Date.now() }] };
+    const gal = { ...hecha, id: uid(), title: 'De la galería', media: [{ ...hecha.media[0], id: uid(), from: 'galeria' }] };
+    for (const n of [hecha, gal]) { notes.set(n.id, n); drawNote(n); }
+    const col = id => getComputedStyle(noteMarkers.get(id).getElement().querySelector('.pin > span')).backgroundColor;
+    const c0 = [col(hecha.id), col(gal.id)];
+    estilosSheet(); await new Promise(r => setTimeout(r, 200));
+    const fire = (el, v) => { if (el.type === 'checkbox') el.checked = v; else el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+    const row = k => $(`.labrow[data-k="${k}"]`);
+    fire(row('pk').querySelector('[data-f=color]'), '#ff0000'); fire(row('pk').querySelector('[data-f=size]'), '18'); fire(row('pk').querySelector('[data-f=shape]'), 'pastilla');
+    fire(row('kml').querySelector('[data-f=show]'), true);
+    fire(row('notes').querySelector('[data-f=show]'), true);
+    fire($('[data-pc=photoImp]'), '#ff00ff');
+    await new Promise(r => setTimeout(r, 300));
+    const pk = $('.pk-label span'), pks0 = pk && getComputedStyle(pk), pks = pks0 && { color: pks0.color, fontSize: pks0.fontSize, borderRadius: pks0.borderRadius }; const dbg = [document.querySelectorAll('.pk-label').length, namesLayer.getLayers().length, map.getZoom(), map.getCenter()];
+    const kml = [...document.querySelectorAll('.kml-label span')].map(s => s.textContent);
+    const ntl = getComputedStyle(noteMarkers.get(gal.id).getElement().querySelector('.ntl')).display;
+    const c1 = col(gal.id), guardado = JSON.parse(JSON.stringify((await DB.get('kv', 'settings')).lab || {}));
+    $('#sheetBody [data-a=reset]').click(); await new Promise(r => setTimeout(r, 200));
+    return { c0, c1, pk: pks && [pks.color, pks.fontSize, pks.borderRadius], kml, fname: f.name, ntl, guardado, reset: !settings.lab && getComputedStyle($('.pk-label span')).color, kmlTras: document.querySelectorAll('.kml-label').length, dbg };
+  });
+  ok('Fotos importadas o de la galería con otro color que las hechas con la app', r.c0[0] === 'rgb(25, 113, 194)' && r.c0[1] === 'rgb(12, 166, 120)', JSON.stringify(r.c0));
+  ok('Color de las fotos importadas configurable', r.c1 === 'rgb(255, 0, 255)', r.c1);
+  ok('Etiquetas de PK: color, tamaño y forma cambian al momento', r.pk && r.pk[0] === 'rgb(255, 0, 0)' && r.pk[1] === '18px' && parseFloat(r.pk[2]) > 100, JSON.stringify(r.pk));
+  ok('Nombres de los elementos KML visibles si se activan', r.kml.includes(r.fname), JSON.stringify([r.kml, r.dbg]));
+  ok('Títulos de las anotaciones visibles si se activan', r.ntl !== 'none', r.ntl);
+  ok('El estilo se guarda en los ajustes', r.guardado.pk && r.guardado.pk.color === '#ff0000', JSON.stringify(r.guardado));
+  ok('Restablecer vuelve a los valores de fábrica', r.reset === 'rgb(255, 255, 255)' && r.kmlTras === 0, JSON.stringify([r.reset, r.kmlTras]));
+  ok('Sin errores', !errores.length, errores.join(' | '));
+  await browser.close();
+}
 async function cauces() { // 1.20.4: cruces con cauces, zona de servidumbre y policía, y vaguadas del terreno
   const { browser, page: p, errores } = await abrir({ ancho: 400, alto: 820 });
   await p.setInputFiles('#inKml', [DATOS + 'pendientes_rangos.kml']); await esperar(700);
@@ -871,7 +908,7 @@ async function modoSencillo() {
 }
 
 (async () => {
-  for (const t of [pkYNumeros, geometriaYPendientes, actuacionesYBorradores, tramoAndandoYRepetir, bc3, paqueteYEnvio, toquesYBarras, borradoresYDictado, ronda4, ronda5, ronda6, ronda7, ronda8, ronda9, ronda10, copiaAutomatica, datosASalvo, importarVarios, variasEnTramo, ronda120, ronda1202, ronda1203, cauces, pendientesViejos, modoSencillo]) {
+  for (const t of [pkYNumeros, geometriaYPendientes, actuacionesYBorradores, tramoAndandoYRepetir, bc3, paqueteYEnvio, toquesYBarras, borradoresYDictado, ronda4, ronda5, ronda6, ronda7, ronda8, ronda9, ronda10, copiaAutomatica, datosASalvo, importarVarios, variasEnTramo, ronda120, ronda1202, ronda1203, cauces, estilos, pendientesViejos, modoSencillo]) {
     console.log(`\n— ${t.name}`);
     try { await t(); } catch (e) { ok(t.name + ' terminó sin excepciones', false, e.message.split('\n')[0]); }
   }
