@@ -765,7 +765,7 @@ async function ronda1202() { // 1.20.2: servicios → KML, sin mapa base, actuac
   await esperar(1500); await p.evaluate(() => { settings.eulaAccepted = EULA_VERSION; settings.welcomed = true; closeSheet(); }); // la bienvenida no debe tapar la hoja (en CI tarda más)
   await p.evaluate(async () => { for (const n of ['Líneas eléctricas', 'Vías pecuarias (inventario REDIAM)']) await addService(CATALOG.find(c => c.name === n), true); closeSheet(); map.setView([37.2, -3.6], 12); });
   await esperar(500);
-  await p.evaluate(() => { const ids = [...layers.values()].filter(e => typeOf(e.rec) === 'wms').map(e => e.rec.id); wfsSheet(ids); }); await esperar(300);
+  await p.evaluate(() => { const ids = [...layers.values()].filter(e => typeOf(e.rec) === 'wms').map(e => e.rec.id); wfsSheet(ids); }); await esperar(700); // la ficha ignora los toques de sus primeros 350 ms
   await p.click('#sheetBody [data-a=go]');
   await p.waitForFunction(() => /carpeta/.test(($('#wfsRes') || {}).textContent || ''), null, { timeout: 15000 }).catch(() => {});
   const r = await p.evaluate(() => ({ kml: [...layers.values()].filter(e => typeOf(e.rec) === 'kml').map(e => [e.rec.name, e.feats.length, e.feats[0].name, e.feats[0].start, (e.feats[0].attrs || []).length]), res: $('#wfsRes').textContent }));
