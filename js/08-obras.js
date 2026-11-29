@@ -45,6 +45,10 @@ async function obraCounts(id) {
   return { layers: l.filter(x => x.obraId === id).length, notes: n.filter(x => x.obraId === id).length, acts: a.filter(x => x.obraId === id).length };
 }
 async function deleteObraData(id) {
+  tombSkip++; try { await deleteObraData0(id); } finally { tombSkip--; }
+  await DB.del('kv', 'tomb:' + id).catch(() => {});
+}
+async function deleteObraData0(id) {
   const [l, n, a] = await Promise.all([DB.all('layers'), DB.all('notes'), DB.all('acts')]);
   for (const x of l.filter(x => x.obraId === id)) await DB.del('layers', x.id);
   for (const x of n.filter(x => x.obraId === id)) await DB.del('notes', x.id);
@@ -113,18 +117,18 @@ async function buildObraPackage(id, opts = {}) {
     return { archivo: path, tipo: { photo: 'foto', video: 'video', audio: 'audio' }[m.kind], mime: m.mime, fecha: m.t ? new Date(m.t).toISOString() : undefined, origen: m.from || undefined };
   }).filter(Boolean);
   const capas = lays.map(r => {
-    const c = { id: r.id, tipo: r.type || 'kml', nombre: r.name, carpeta: folderOf(r), orden: r.order || 0, visible: !!r.visible, opacidad: r.opacity ?? 1, creada: new Date(r.created || Date.now()).toISOString() };
+    const c = { id: r.id, id_global: gidOf(r), tipo: r.type || 'kml', nombre: r.name, carpeta: folderOf(r), orden: r.order || 0, visible: !!r.visible, opacidad: r.opacity ?? 1, creada: new Date(r.created || Date.now()).toISOString() };
     if (r.drawn) c.dibujada = true;
     if (c.tipo === 'kml') { c.archivo = `capas/kml/${safeName(r.name)}_${r.id}.kml`; c.color = r.color; Z.file(c.archivo, r.text); if (r.widths && Object.keys(r.widths).length) c.anchos = r.widths; if (r.pkStep) c.pk_cada_m = r.pkStep; if (r.hiddenFeats && r.hiddenFeats.length) c.elementos_ocultos = r.hiddenFeats; }
     if (c.tipo === 'wms') Object.assign(c, { servicio: r.kind, url: r.url, capas_wms: r.layers, consulta: r.info || '', cobertura: r.cover || '', atribucion: r.attribution || '', zoom_max_nativo: r.maxNative || null });
     return c;
   });
   const notePts = nts.map(n => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [n.lng, n.lat] },
-    properties: { id: n.id, titulo: n.title, texto: n.text || '', fecha: new Date(n.created).toISOString(), origen_posicion: n.src || '', precision_m: n.acc ?? null,
+    properties: { id: n.id, id_global: gidOf(n), titulo: n.title, texto: n.text || '', fecha: new Date(n.created).toISOString(), actualizada: n.updated ? new Date(n.updated).toISOString() : null, origen_posicion: n.src || '', precision_m: n.acc ?? null,
       altitud_m: n.alt ?? null, orientacion_grados: n.dir ?? null, capa: layerName(n.layerId), capa_id: n.layerId || null, ficha: n.ficha || undefined, multimedia: media(n.title + '_' + n.id.slice(-4), n.media, n.layerId ? 'fotos_importadas' : 'anotaciones') } }));
   const actFeats = ats.filter(a => a.coords && a.coords.length).map(a => ({ type: 'Feature',
     geometry: a.coords.length > 1 && a.d1 > a.d0 ? { type: 'LineString', coordinates: a.coords.map(c => [c[1], c[0]]) } : { type: 'Point', coordinates: [a.coords[0][1], a.coords[0][0]] },
-    properties: { id: a.id, tipo: a.type, margen: SIDES[a.side] || '', margen_cod: a.side, pk_inicio: fmtPK(a.d0), pk_fin: fmtPK(a.d1), pk_inicio_m: +a.d0.toFixed(2), pk_fin_m: +a.d1.toFixed(2),
+    properties: { id: a.id, id_global: gidOf(a), tipo: a.type, margen: SIDES[a.side] || '', margen_cod: a.side, pk_inicio: fmtPK(a.d0), pk_fin: fmtPK(a.d1), pk_inicio_m: +a.d0.toFixed(2), pk_fin_m: +a.d1.toFixed(2),
       longitud_m: +(a.d1 - a.d0).toFixed(2), traza: a.traceName, capa: a.layerName, capa_id: a.layerId, elemento: a.featIdx, descripcion: a.text || '', fecha: new Date(a.created).toISOString(),
       familia: actItem(a.type).catName, parametros: a.params || {}, prioridad: a.prio ? (ACT_PRIO[a.prio] || [a.prio])[0] : '', prioridad_cod: a.prio || '', actualizada: a.updated ? new Date(a.updated).toISOString() : null,
       mediciones: Object.fromEntries(Object.entries(actMeasure(a)).filter(([k, v]) => k !== 'sides' && v).map(([k, v]) => [{ L: 'longitud_m', Lm: 'longitud_total_m', area: 'superficie_m2', vol: 'volumen_m3', t: 'peso_t', kg: 'ligante_kg', n: 'unidades', tubo: 'tubo_m' }[k] || k, +v.toFixed(2)])),
@@ -143,7 +147,7 @@ async function buildObraPackage(id, opts = {}) {
   Z.file('datos/actuaciones.csv', actsCSV(ats.sort((a, b) => (a.traceName || '').localeCompare(b.traceName || '') || a.d0 - b.d0)));
   Z.file('obra.json', JSON.stringify({ formato: 'OBRA-GIS', version: 1, app_version: APP_VERSION, exportado: new Date().toISOString(),
     obra: { id: o.srcId || o.id, nombre: o.name, descripcion: o.desc || '', creada: new Date(o.created).toISOString() },
-    sistema_referencia: 'WGS84 / ETRS89 geográficas (EPSG:4326)', capas, bc3: settings.bc3Map || undefined,
+    sistema_referencia: 'WGS84 / ETRS89 geográficas (EPSG:4326)', capas, bc3: settings.bc3Map || undefined, borrados: await tombsOf(id),
     resumen: { capas: capas.length, anotaciones: notePts.length, actuaciones: actFeats.length, fichas_inspeccion: nFichas } }, null, 2));
   Z.file('LEEME.txt', [`OBRA-GIS · ${o.name}`, `Exportado el ${fmtDate(Date.now())}`, '',
     'obra.json                    Datos de la obra y lista de capas (carpeta, orden, estilo, servicios WMS)',
@@ -206,6 +210,7 @@ async function importObraPackage(file, zipIn, iopts = {}) {
     if (!curT) try { curT = Math.max(exists.created || 0, ...(await DB.all('acts')).filter(a => a.obraId === exists.id).map(a => a.updated || a.created || 0), ...(await DB.all('notes')).filter(n => n.obraId === exists.id).map(n => n.updated || n.created || 0)); } catch (e) { /* nada */ } }
   const mode = exists ? await askImportMode(exists.name, pkT, curT) : 'new';
   if (!mode) return;
+  if (mode === 'merge') return mergeObraPackage(zip, pre, meta, exists, fname);
   toast('Importando la obra…', 15000);
   const obraId = exists ? uid() : meta.obra.id;
   const o = { id: obraId, name: mode === 'copy' ? meta.obra.nombre + ' (copia)' : meta.obra.nombre, desc: meta.obra.descripcion || '', created: Date.parse(meta.obra.creada) || Date.now() };
@@ -217,7 +222,7 @@ async function importObraPackage(file, zipIn, iopts = {}) {
   const idMap = {};
   for (const c of meta.capas || []) {
     const nid = uid(); idMap[c.id] = nid;
-    const base = { id: nid, obraId, type: c.tipo, name: c.nombre, folder: c.carpeta, order: c.orden, visible: c.visible, opacity: c.opacidad, created: Date.parse(c.creada) || Date.now() };
+    const base = { id: nid, gid: c.id_global || c.id, obraId, type: c.tipo, name: c.nombre, folder: c.carpeta, order: c.orden, visible: c.visible, opacity: c.opacidad, created: Date.parse(c.creada) || Date.now() };
     if (c.dibujada) base.drawn = true;
     if (c.tipo === 'kml') { const f = zip.file(pre + c.archivo); if (!f) continue; Object.assign(base, { text: await f.async('string'), color: c.color || PALETTE[0] }); }
     if (c.tipo === 'wms') Object.assign(base, { kind: c.servicio, url: c.url, layers: c.capas_wms, info: c.consulta, cover: c.cobertura, attribution: c.atribucion, maxNative: c.zoom_max_nativo || undefined });
@@ -241,13 +246,13 @@ async function importObraPackage(file, zipIn, iopts = {}) {
   const readFC = async path => { const f = zip.file(pre + path); return f ? JSON.parse(await f.async('string')).features || [] : []; };
   for (const ft of [...await readFC('datos/anotaciones.geojson'), ...await readFC('datos/fotos_importadas.geojson')]) {
     const p = ft.properties, [lng, lat] = ft.geometry.coordinates;
-    await DB.put('notes', { id: uid(), obraId, layerId: p.capa_id ? idMap[p.capa_id] || null : null, lat, lng, title: p.titulo, text: p.texto, created: Date.parse(p.fecha) || Date.now(),
+    await DB.put('notes', { id: uid(), gid: p.id_global || p.id || undefined, obraId, layerId: p.capa_id ? idMap[p.capa_id] || null : null, lat, lng, title: p.titulo, text: p.texto, created: Date.parse(p.fecha) || Date.now(), updated: Date.parse(p.actualizada) || undefined,
       src: p.origen_posicion, acc: p.precision_m, alt: p.altitud_m, dir: p.orientacion_grados, ficha: p.ficha || undefined, media: await readMedia(p.multimedia) }); nN++;
   }
   for (const ft of await readFC('datos/actuaciones.geojson')) {
     const p = ft.properties, g = ft.geometry;
     const coords = g.type === 'LineString' ? g.coordinates.map(c => [c[1], c[0]]) : [[g.coordinates[1], g.coordinates[0]]];
-    await DB.put('acts', { id: uid(), obraId, layerId: idMap[p.capa_id] || null, featIdx: p.elemento, traceName: p.traza, layerName: p.capa, d0: p.pk_inicio_m, d1: p.pk_fin_m,
+    await DB.put('acts', { id: uid(), gid: p.id_global || p.id || undefined, obraId, layerId: idMap[p.capa_id] || null, featIdx: p.elemento, traceName: p.traza, layerName: p.capa, d0: p.pk_inicio_m, d1: p.pk_fin_m,
       type: p.tipo, side: p.margen_cod || 'izq', text: p.descripcion, created: Date.parse(p.fecha) || Date.now(), updated: Date.parse(p.actualizada) || undefined, params: cleanActParams(p.parametros), prio: ACT_PRIO[p.prioridad_cod] ? p.prioridad_cod : '', coords, media: await readMedia(p.multimedia) }); nA++;
   }
   const afj = zip.file(pre + 'informes/afecciones.json');
@@ -289,16 +294,30 @@ function cleanActParams(p) {
 }
 function askImportMode(name, pkT, curT) {
   return new Promise(res => {
-    const older = pkT && curT && pkT < curT; // el paquete es más antiguo que lo que hay: se avisa y «Reemplazar» deja de ser el botón principal
-    const b = openSheet(`<h2>La obra ya existe</h2><p class="sub">Ya tienes «${esc(name)}» en ${NATIVE ? 'este móvil' : 'este equipo'}.</p>
+    const older = pkT && curT && pkT < curT; // el paquete es más antiguo que lo que hay
+    let done = false, sw = false;
+    const guard = () => onSheetClose(() => { if (!done && !sw) res(null); });
+    const end = v => { done = true; closeSheet(); res(v); };
+    const main = () => {
+      sw = true; const b = openSheet(`<h2>La obra ya existe</h2><p class="sub">Ya tienes «${esc(name)}» en ${NATIVE ? 'este móvil' : 'este equipo'}.</p>
       ${pkT ? `<p>Copia del paquete: <b>${fmtDateS(pkT)}</b>${curT ? ` · último cambio aquí: <b>${fmtDateS(curT)}</b>` : ''}.</p>` : ''}
       ${older ? '<div class="fwarn" role="alert"><b>El paquete es más antiguo</b> que lo que tienes en el móvil: si lo reemplazas, perderás los cambios posteriores.</div>' : ''}<div class="acts">
-      <button class="btn ${older ? '' : 'pri '}full" data-m="replace">Reemplazarla por la del paquete</button>
+      <button class="btn pri full" data-m="merge">Combinar con la mía (recomendado)</button>
       <button class="btn full" data-m="copy">Importarla como copia</button>
+      <button class="btn full" data-m="replace">Reemplazarla por la del paquete…</button>
       <button class="btn full" data-m="">Cancelar</button></div>
-      <p class="hint">Reemplazar borra lo que tienes ahora de esa obra en este móvil y lo sustituye por el contenido del paquete.</p>`);
-    let done = false;
-    b.querySelectorAll('[data-m]').forEach(bt => bt.onclick = () => { done = true; closeSheet(); res(bt.dataset.m || null); });
-    onSheetClose(() => { if (!done) res(null); });
+      <p class="hint"><b>Combinar</b> junta las dos: añade lo que falta, actualiza lo que se cambió después y quita lo que se borró en el otro móvil. Nada de lo tuyo se pierde sin decírtelo, y se puede deshacer. <b>Reemplazar</b> borra lo que tienes de esa obra y deja solo lo del paquete.</p>`);
+      sw = false; guard();
+      b.querySelectorAll('[data-m]').forEach(bt => bt.onclick = () => bt.dataset.m === 'replace' ? confirmRep() : end(bt.dataset.m || null));
+    };
+    const confirmRep = () => {
+      sw = true; const b = openSheet(`<h2>¿Reemplazar la obra?</h2><div class="fwarn" role="alert">Se borrará todo lo que tienes de «${esc(name)}» en ${NATIVE ? 'este móvil' : 'este equipo'} (actuaciones, anotaciones y fotos) y quedará solo lo del paquete. Lo que apuntaste aquí y no esté en el paquete <b>se perderá</b>.</div>
+        <div class="acts"><button class="btn pri full" data-r="merge">Mejor combinarlas</button><button class="btn full del" data-r="replace">Sí, reemplazar</button><button class="btn full" data-r="back">Volver</button></div>`);
+      b.querySelector('[data-r=merge]').onclick = () => end('merge');
+      b.querySelector('[data-r=replace]').onclick = () => end('replace');
+      sw = false; guard();
+      b.querySelector('[data-r=back]').onclick = () => main();
+    };
+    main();
   });
 }

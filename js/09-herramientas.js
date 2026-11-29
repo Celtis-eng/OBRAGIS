@@ -602,6 +602,7 @@ function afecSheet(preIds) {
     <h3 class="sh">Capas de afecciones a consultar</h3>
     ${svcs.length ? `<div class="chklist">${svcs.map(e => `<label class="opt"><input type="checkbox" data-as="${e.rec.id}" ${e.rec.visible ? 'checked' : ''}>${esc(e.rec.name)}</label>`).join('')}</div>`
       : '<p class="empty">No hay capas de servicios consultables en la obra.</p>'}
+    ${afecNoInfo().length ? `<p class="hint">No se pueden consultar punto a punto (quedarán como «no revisadas»): ${afecNoInfo().map(e => esc(e.rec.name)).join(', ')}. Para cruzarlas, pásalas a KML desde su menú en el gestor de capas.</p>` : ''}
     <div class="row"><button class="mini" data-a="kit">${ICON.layers}Añadir kit de afecciones</button>${svcs.length ? '<button class="mini" data-a="all">Marcar todas</button>' : ''}</div>
     <div class="pkrow"><div class="field"><label for="afStep">Consultar cada</label><select id="afStep">${[10, 25, 50, 100].map(v => `<option value="${v}" ${v === st.step ? 'selected' : ''}>${v} m</option>`).join('')}</select></div>
       <div class="field"><label for="afBand">Banda a cada lado del eje</label><select id="afBand">${[[3, 'Solo el eje (±3 m)'], [5, '±5 m'], [10, '±10 m'], [25, '±25 m'], [50, '±50 m'], [100, '±100 m']].map(([v, t]) => `<option value="${v}" ${v === st.band ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
@@ -639,7 +640,7 @@ async function runAfecReport(c) {
   // radio de búsqueda: la banda pedida, y nunca menos de media distancia entre consultas (para no dejar huecos en los cruces)
   c.radius = Math.max(c.band, c.step / 2);
   const jobs = []; samples.forEach(s => c.ss.forEach(svc => jobs.push({ s, svc })));
-  const job = afecJob = { stop: false, done: 0, total: jobs.length, fails: new Map(), dead: new Set() };
+  const job = afecJob = { stop: false, done: 0, total: jobs.length, fails: new Map(), dead: new Set(), errs: new Map() };
   const b = openSheet(`<h2>Informe de afecciones</h2><p class="sub">${c.ks.length} capa(s) · ${c.ss.length} capas de afecciones · cada ${c.step} m · banda ±${c.band} m</p>
     <div class="progress" id="afProg"><div></div><span>0 %</span></div><p class="hint" id="afMsg">Consultando los servicios…</p>
     <div class="acts"><button class="btn full" data-a="stop">Parar y ver lo obtenido</button></div>`);
@@ -658,6 +659,7 @@ async function runAfecReport(c) {
         job.fails.set(r.id, 0);
         feats.forEach(attrs => { if (attrs.length) hits.push({ s, svc, attrs, key: r.id + '|' + JSON.stringify(attrs.slice(0, 6)) }); });
       } catch (err) {
+        if (err && err.ogc) { job.dead.add(r.id); job.errs.set(r.id, err.ogc); job.done++; continue; } // error de configuración del servicio: no se reintenta y no es una afección
         const n = (job.fails.get(r.id) || 0) + 1; job.fails.set(r.id, n);
         if (n >= 6) { job.dead.add(r.id); const m = $('#afMsg'); if (m) m.textContent = `«${r.name}» no responde: se omite.`; }
       }
@@ -680,12 +682,14 @@ async function runAfecReport(c) {
   });
   const rep = {
     v: APP_VERSION, date: Date.now(), obra: (obras.get(settings.activeObra) || {}).name || '', step: c.step, band: c.band, radius: c.radius, partial: job.stop && job.done < job.total,
-    services: c.ss.map(e => ({ id: e.rec.id, name: e.rec.name, dead: job.dead.has(e.rec.id) })),
+    services: c.ss.map(e => ({ id: e.rec.id, name: e.rec.name, dead: job.dead.has(e.rec.id), error: job.errs.get(e.rec.id) || undefined })),
+    noinfo: afecNoInfo().map(e => e.rec.name), // capas de servicios de la obra que no admiten consultas: no revisadas
     targets: c.ks.flatMap(e => afecTargets(e).map(t => ({ layer: e.rec.name, layerId: e.rec.id, fi: t.i, name: t.name || t.f.name, kind: t.kind, len: t.len }))),
     rows: rows.map(({ cur, h }) => ({ layer: h.s.e.rec.name, layerId: h.s.e.rec.id, fi: h.s.t.i, poly: h.s.t.kind.startsWith('sup'), trace: h.s.t.name || h.s.t.f.name, kind: h.s.t.kind,
       d0: cur.d0, d1: cur.d1, len: cur.d1 - cur.d0, cross: cur.d1 - cur.d0 <= c.step + 0.01 && h.s.t.kind !== 'punto', svc: h.svc.rec.name, el: afecTitle(h.attrs), org: afecOrg(h.svc.rec.name), attrs: h.attrs.slice(0, 10).map(([k, v]) => [k, String(v).slice(0, 120)]) }))
       .sort((a, b2) => a.layer.localeCompare(b2.layer) || a.fi - b2.fi || a.d0 - b2.d0),
   };
+  afecSplitCtx(rep);
   afecLastCache[settings.activeObra] = rep;
   DB.put('kv', rep, 'afec:' + settings.activeObra).catch(() => {});
   afecResults(rep);
@@ -701,17 +705,33 @@ function afecDrawRows(rep, only) {
     L.polyline(segmentCoords(t.f, d0, d1), { renderer: hlRenderer, color: '#e03131', weight: 10, opacity: 0.75, interactive: false }).addTo(afecHL);
   });
 }
+// Datos de contexto (demarcación, término municipal, provincia…): se dicen aparte y no cuentan como afecciones
+const AFEC_CTX = /demarcac|t[ée]rminos? municipal|provincia|distrito hidrogr|hoja.*mtn/i;
+function afecSplitCtx(rep) {
+  if (rep.ctx) return rep;
+  const seen = new Set(); rep.ctx = [];
+  rep.rows.filter(r => AFEC_CTX.test(r.svc)).forEach(r => { const k = r.svc + '|' + r.el; if (!seen.has(k)) { seen.add(k); rep.ctx.push({ svc: r.svc, el: r.el, org: r.org }); } });
+  rep.rows = rep.rows.filter(r => !AFEC_CTX.test(r.svc));
+  return rep;
+}
+// Servicios visibles de la obra que no se pueden consultar punto a punto (sin GetFeatureInfo, p. ej. la BCA10)
+const afecNoInfo = () => [...layers.values()].filter(e => typeOf(e.rec) === 'wms' && !e.rec.info && (e.rec.visible || AFECCIONES_KIT.includes(e.rec.name)) && !/ortofoto|pnoa|mtn|topogr|relieve|sombread/i.test(e.rec.name));
+const afecSvcState = s => s.error ? `Error del servicio: no revisada (${s.error})` : s.dead ? 'Sin respuesta: no revisada' : 'Consultada';
 function afecResults(rep) {
+  afecSplitCtx(rep);
   afecDrawRows(rep);
   const byOrg = new Map(); rep.rows.forEach(r => { if (!byOrg.has(r.org)) byOrg.set(r.org, new Set()); byOrg.get(r.org).add(r.svc); });
-  const dead = rep.services.filter(s => s.dead);
+  const dead = rep.services.filter(s => s.dead && !s.error), errd = rep.services.filter(s => s.error);
   const tramo = r => r.kind === 'punto' ? 'en el punto' : r.cross ? `PK ${fmtPK((r.d0 + r.d1) / 2)} (cruce o afección puntual)` : `PK ${fmtPK(r.d0)} – ${fmtPK(r.d1)}`;
   const b = openSheet(`<h2>Informe de afecciones</h2><p class="sub">${esc(rep.obra)} · ${new Date(rep.date).toLocaleString('es-ES')} · cada ${rep.step} m · banda ±${rep.radius || rep.band} m${rep.partial ? ' · <b>incompleto (parado)</b>' : ''}</p>
     ${rep.rows.length ? `<p><b>${rep.rows.length} afecciones</b> en ${new Set(rep.rows.map(r => r.layer + r.fi)).size} de ${rep.targets.length} elemento${rep.targets.length === 1 ? '' : 's'} revisado${rep.targets.length === 1 ? '' : 's'}.</p>
       <h3 class="sh">Organismos a consultar</h3><table class="attrs">${[...byOrg].map(([o, s]) => `<tr><td>${esc(o)}</td><td>${[...s].map(esc).join(', ')}</td></tr>`).join('')}</table>
       <h3 class="sh">Detalle por traza</h3><div class="wmlist">${rep.rows.map((r, i) => `<div class="nrow" data-ar="${i}"><span class="dot" style="background:#e03131"></span><span class="t"><b>${esc(r.svc)}: ${esc(r.el)}</b><small>${esc(r.trace)} · ${tramo(r)}${!r.cross && r.len >= 1 ? ' · ' + fmtLen(r.len) : ''}</small></span></div>`).join('')}</div>`
       : `<p><b>No se han encontrado afecciones</b> en las capas consultadas${dead.length ? ' que respondieron' : ''}.</p>`}
+    ${rep.ctx.length ? `<h3 class="sh">Datos de contexto (no son afecciones)</h3><table class="attrs">${rep.ctx.map(c => `<tr><td>${esc(c.svc)}</td><td>${esc(c.el)}</td></tr>`).join('')}</table>` : ''}
     ${dead.length ? `<p class="hint">Sin respuesta (no revisadas): ${dead.map(s => esc(s.name)).join(', ')}.</p>` : ''}
+    ${errd.length ? `<div class="fwarn" role="alert"><b>Error del servicio (no revisadas):</b> ${errd.map(s => `${esc(s.name)} <small>(${esc(s.error)})</small>`).join(', ')}. La capa no es válida o el servicio ha cambiado.</div>` : ''}
+    ${(rep.noinfo || []).length ? `<p class="hint"><b>No consultables (no revisadas):</b> ${rep.noinfo.map(esc).join(', ')}. Estos servicios no permiten preguntar qué hay en un punto: pásalas a KML (Menú › capa › «Pasar a KML») para cruzarlas con la traza.</p>` : ''}
     <p class="hint">Resultado orientativo a partir de los servicios públicos de cartografía. No sustituye a las consultas oficiales a cada organismo ni al replanteo en campo.</p>
     <div class="acts"><button class="btn pri full" data-a="html">Exportar informe (para imprimir o PDF)</button><button class="btn" data-a="csv">CSV para Excel</button><button class="btn" data-a="kmz">KMZ de tramos afectados</button><button class="btn" data-a="new">Nuevo informe</button></div>`);
   onSheetClose(() => afecHL.clearLayers());
@@ -763,6 +783,7 @@ function afecSvg(rep) {
 <line x1="10" y1="14" x2="${10 + scPx}" y2="14" stroke="#000" stroke-width="2"/><text x="${10 + scPx + 6}" y="18" font-size="12">${sc >= 1000 ? sc / 1000 + ' km' : sc + ' m'}</text><text x="${W - 30}" y="24" font-size="16" font-weight="700">N↑</text></svg>`;
 }
 function afecHtml(rep) {
+  afecSplitCtx(rep);
   const E = esc, byOrg = new Map(); rep.rows.forEach(r => { if (!byOrg.has(r.org)) byOrg.set(r.org, []); byOrg.get(r.org).push(r); });
   const per = new Map(); rep.targets.forEach(t => per.set(t.layerId + '#' + t.fi, { t, rows: [] })); rep.rows.forEach(r => { const g = per.get(r.layerId + '#' + r.fi); if (g) g.rows.push(r); });
   const tramo = r => r.kind === 'punto' ? '—' : r.cross ? `${fmtPK((r.d0 + r.d1) / 2)} (cruce)` : `${fmtPK(r.d0)} – ${fmtPK(r.d1)}`;
@@ -772,7 +793,8 @@ table{border-collapse:collapse;width:100%;margin:6px 0 12px;font-size:13px}th,td
 @media print{body{margin:0}h2{break-after:avoid}tr{break-inside:avoid}}</style></head><body>
 <h1>Informe de afecciones</h1><p class="sub">Obra: <b>${E(rep.obra)}</b> · ${new Date(rep.date).toLocaleString('es-ES')} · OBRA-GIS v${E(rep.v)}</p>
 <p>Se han revisado <b>${rep.targets.length} elemento${rep.targets.length === 1 ? '' : 's'}</b> (${fmtLen(rep.targets.reduce((s, t) => s + t.len, 0))} de traza) consultando cada <b>${rep.step} m</b> con una banda de <b>±${rep.radius || rep.band} m</b> a cada lado del eje${rep.radius > rep.band ? ` (pedida ±${rep.band} m; se amplía a la mitad de la distancia entre consultas para no dejar huecos)` : ''}. Resultado: <b>${rep.rows.length ? rep.rows.length + ' afecciones' : 'sin afecciones'}</b>${rep.partial ? ' (informe incompleto: se paró antes de terminar)' : ''}.</p>
-<h2>Capas consultadas</h2><table><tr><th>Capa</th><th>Estado</th></tr>${rep.services.map(s => `<tr><td>${E(s.name)}</td><td>${s.dead ? '<b>Sin respuesta: no revisada</b>' : 'Consultada'}</td></tr>`).join('')}</table>
+<h2>Capas consultadas</h2><table><tr><th>Capa</th><th>Estado</th></tr>${rep.services.map(s => `<tr><td>${E(s.name)}</td><td>${s.dead ? `<b>${E(afecSvcState(s))}</b>` : 'Consultada'}</td></tr>`).join('')}${(rep.noinfo || []).map(n => `<tr><td>${E(n)}</td><td><b>No consultable: no revisada</b> (el servicio no admite consultas por punto)</td></tr>`).join('')}</table>
+${rep.ctx.length ? `<h2>Datos de contexto</h2><table><tr><th>Dato</th><th>Valor</th></tr>${rep.ctx.map(c => `<tr><td>${E(c.svc)}</td><td>${E(c.el)}</td></tr>`).join('')}</table><p><small>Información del ámbito de la obra: no son afecciones.</small></p>` : ''}
 ${rep.rows.length ? `<h2>Organismos y titulares a consultar</h2><table><tr><th>Organismo</th><th>Afecciones</th></tr>${[...byOrg].map(([o, l]) => `<tr><td>${E(o)}</td><td>${[...new Set(l.map(r => `${r.svc}: ${r.el}`))].map(E).join('<br>')}</td></tr>`).join('')}</table>` : ''}
 <h2>Croquis</h2>${afecSvg(rep)}<p><small>Gris: trazas revisadas. Rojo: tramos con afección.</small></p>
 <h2>Detalle por traza</h2>${[...per.values()].map(({ t, rows }) => `<h3 style="font-size:15px;margin:16px 0 4px">${E(t.layer)} · ${E(t.name)} <small>(${E(t.kind)}${t.len ? ', ' + fmtLen(t.len) : ''})</small></h3>

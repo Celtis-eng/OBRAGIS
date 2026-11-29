@@ -844,6 +844,71 @@ async function estilos() { // 1.20.5: etiquetas y marcadores configurables; foto
   ok('Sin errores', !errores.length, errores.join(' | '));
   await browser.close();
 }
+async function ronda1206() { // 1.20.6: correcciones de la revisión de expertos
+  const { browser, page: p, errores } = await abrir({ ancho: 400, alto: 820 });
+  const med = await p.evaluate(() => {
+    const mk = (type, side, d1, params) => ({ type, side, d0: 0, d1, params });
+    const q = (a, u) => actQty(a, u).q;
+    return { exc: q(mk('Excavación / desmonte', 'ambos', 100, { w: 1, h: 0.5 }), 'm3'), ter: q(mk('Terraplén / relleno', 'ambos', 100, { w: 1, h: 0.5 }), 'm3'),
+      des: q(mk('Desbroce de márgenes', 'ambos', 100, { w: 1.5 }), 'm'), est: q(mk('Estabilización de suelos', 'eje', 200, { w: 4, e: 25, pct: 3, mat: 'Con cal' }), 't'),
+      estDs: actMeasure(mk('Estabilización de suelos', 'eje', 200, { w: 4, e: 25, pct: 3, ds: 2 })).t, bac: actMeasure(mk('Bacheo', 'eje', 0, { area: 12, e: 5, mat: 'Con aglomerado' })).t,
+      esc: actMeasure(mk('Escollera', 'izq', 30, { h: 2, b: 1.5 })).t, cunU: defaultUnit(actItem('Cuneta revestida')), cunT: actMeasure(mk('Cuneta revestida', 'ambos', 100, { b: 1.2, e: 10 })).t || 0,
+      rows: actMeasRows(mk('Estabilización de suelos', 'eje', 200, { w: 4, e: 25, pct: 3, mat: 'Con cemento' })).map(r => r.join(': ')).join(' | ') };
+  });
+  ok('Excavación y terraplén en ambos márgenes: el doble (100 m³)', med.exc === 100 && med.ter === 100, JSON.stringify(med));
+  ok('Desbroce de márgenes en metros: ×2 márgenes (200 m)', med.des === 200);
+  ok('Estabilización: toneladas de conglomerante con densidad 1,9 por defecto o la escrita', Math.abs(med.est - 11.4) < 0.01 && Math.abs(med.estDs - 12) < 0.01 && /Conglomerante: 11,4 t de cemento/.test(med.rows), med.rows);
+  ok('Bacheo con aglomerado y escollera en toneladas', Math.abs(med.bac - 1.44) < 0.01 && Math.abs(med.esc - 171) < 0.01);
+  ok('Cuneta revestida: en metros por defecto y sin «peso estimado»', med.cunU === 'm' && !med.cunT);
+  // Afecciones: una excepción OGC no es una afección; la demarcación es un dato de contexto
+  const af = await p.evaluate(() => {
+    let thrown = null; try { parseInfo('<?xml version="1.0"?><ServiceExceptionReport><ServiceException>msWMSLoadGetMapParams(): Invalid layer(s)</ServiceException></ServiceExceptionReport>', 'html'); } catch (e) { thrown = e.ogc; }
+    const rep = { rows: [{ svc: 'Demarcaciones hidrográficas (vertiente atlántica o mediterránea)', el: 'Guadalquivir', org: 'x' }, { svc: 'Vías pecuarias (inventario REDIAM)', el: 'Cordel', org: 'y' }], services: [{ name: 'Antenas', dead: true, error: 'Invalid layer' }], targets: [] };
+    afecSplitCtx(rep);
+    return { thrown, ctx: rep.ctx.map(c => c.el), rows: rep.rows.map(r => r.el), st: afecSvcState(rep.services[0]), ant: CATALOG.find(c => /Antenas/.test(c.name)).url, kit: AFECCIONES_KIT.includes('Bienes protegidos (puntos)') };
+  });
+  ok('Una excepción del servicio (capa no válida) se detecta y no sale como afección', /Invalid layer/.test(af.thrown || ''), af.thrown);
+  ok('La demarcación hidrográfica va como dato de contexto, no como afección', af.ctx.join() === 'Guadalquivir' && af.rows.join() === 'Cordel' && /Error del servicio/.test(af.st), JSON.stringify(af));
+  ok('Catálogo: URL de Antenas corregida y «Bienes protegidos (puntos)» fuera del kit', /DERA_g9_transport_com/.test(af.ant) && !af.kit, af.ant);
+  // Combinar obras: lo del otro móvil entra, lo borrado allí se quita, lo tuyo se queda; se puede deshacer
+  await p.setInputFiles('#inKml', [DATOS + 'pendientes_rangos.kml']); await esperar(700);
+  const mg = await p.evaluate(async () => {
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const e = [...layers.values()][0], f = e.feats[0];
+    const mkAct = async (type, d0, d1, text) => { const a = { id: uid(), obraId: settings.activeObra, layerId: e.rec.id, featIdx: 0, traceName: f.name, layerName: e.rec.name, d0, d1, type, side: 'izq', text, media: [], created: Date.now(), coords: segmentCoords(f, d0, d1), params: {}, prio: '' }; await DB.put('acts', a); acts.set(a.id, a); await sleep(5); return a; };
+    const X = await mkAct('Limpieza de cunetas', 0, 100, 'original'), Y = await mkAct('Zahorra artificial', 100, 200, 'zahorra'), V = await mkAct('Badén', 300, 300, 'baden');
+    // paquete del «otro móvil»: X cambiada, Y borrada, Z nueva
+    const r = await buildObraPackage(settings.activeObra, { blobOnly: true, silent: true }); hideUndo();
+    const z = await JSZip.loadAsync(r.blob), root = Object.keys(z.files).find(n => /obra\.json$/.test(n)).replace('obra.json', '');
+    const meta = JSON.parse(await z.file(root + 'obra.json').async('string')), fa = JSON.parse(await z.file(root + 'datos/actuaciones.geojson').async('string'));
+    const now = Date.now() + 1000, iso = new Date(now).toISOString();
+    const fx = fa.features.find(x => x.properties.id === X.id); fx.properties.descripcion = 'cambiada en el otro móvil'; fx.properties.actualizada = iso;
+    fa.features = fa.features.filter(x => x.properties.id !== Y.id);
+    const fz = JSON.parse(JSON.stringify(fx)); fz.properties.id = fz.properties.id_global = 'zzz-otro'; fz.properties.tipo = 'Cuneta revestida'; fz.properties.fecha = iso; fz.properties.actualizada = null; fa.features.push(fz);
+    meta.exportado = new Date(now + 1000).toISOString(); meta.borrados = [{ id: Y.id, alt: altKeyAct(Y), tipo: 'actuacion', fecha: iso }];
+    z.file(root + 'obra.json', JSON.stringify(meta)); z.file(root + 'datos/actuaciones.geojson', JSON.stringify(fa));
+    const pkg = new File([await z.generateAsync({ type: 'blob' })], 'otro.zip');
+    // en este móvil, mientras: W nueva y V borrada
+    const W = await mkAct('Desbroce de márgenes', 400, 500, 'mía'); await DB.del('acts', V.id); acts.delete(V.id);
+    const pr = importObraPackage(pkg); await sleep(500);
+    const dlg = { merge: !!$('#sheetBody [data-m=merge]') && $('#sheetBody [data-m=merge]').classList.contains('pri'), replacePri: $('#sheetBody [data-m=replace]').classList.contains('pri') };
+    $('#sheetBody [data-m=merge]').click(); await pr; await sleep(500);
+    const all = () => [...acts.values()].map(a => a.type + ':' + (a.text || '')).sort();
+    const after = all(), summary = $('#sheetBody').textContent;
+    $('#sheetBody [data-a=undo]').click(); await sleep(700);
+    const undone = all();
+    return { dlg, after, summary: summary.replace(/\s+/g, ' ').slice(0, 400), undone };
+  });
+  ok('Importar una obra que ya existe: «Combinar» es el botón principal y «Reemplazar» no', mg.dlg.merge && !mg.dlg.replacePri, JSON.stringify(mg.dlg));
+  ok('Combinar: entra la nueva, se actualiza la cambiada, se quita la borrada allí y se queda la tuya', JSON.stringify(mg.after) === JSON.stringify(['Cuneta revestida:cambiada en el otro móvil', 'Desbroce de márgenes:mía', 'Limpieza de cunetas:cambiada en el otro móvil'].sort()), JSON.stringify(mg.after));
+  ok('Combinar: lo que borraste tú no vuelve (Badén) y el resumen lo dice', !mg.after.some(x => /Badén/.test(x)) && /registro nuevo/.test(mg.summary) && /quitado/.test(mg.summary) && /habías borrado tú/.test(mg.summary), mg.summary);
+  ok('Deshacer la combinación deja la obra como estaba', JSON.stringify(mg.undone) === JSON.stringify(['Desbroce de márgenes:mía', 'Limpieza de cunetas:original', 'Zahorra artificial:zahorra'].sort()), JSON.stringify(mg.undone));
+  // Reemplazar pide confirmación
+  ok('«Reemplazar» pide confirmación y ofrece combinar', await p.evaluate(async () => { const pr = askImportMode('X', Date.now(), Date.now() - 1000); await new Promise(r => setTimeout(r, 300)); $('#sheetBody [data-m=replace]').click(); await new Promise(r => setTimeout(r, 300)); const t = /se perderá/.test($('#sheetBody').textContent) && !!$('#sheetBody [data-r=merge]'); $('#sheetBody [data-r=back]').click(); await new Promise(r => setTimeout(r, 300)); const back = !!$('#sheetBody [data-m=merge]'); $('#sheetBody [data-m=""]').click(); const v = await pr; return t && back && v === null; }));
+  ok('Plural: «1 foto» / «sin fotos» en el listado', await p.evaluate(() => { actList(); const t = $('#sheetBody').textContent; closeSheet(); return !/\b1 fotos\b|\b0 fotos\b/.test(t) && /sin fotos/.test(t); }));
+  ok('Sin errores', !errores.length, errores.join(' | '));
+  await browser.close();
+}
 async function cauces() { // 1.20.4: cruces con cauces, zona de servidumbre y policía, y vaguadas del terreno
   const { browser, page: p, errores } = await abrir({ ancho: 400, alto: 820 });
   await p.setInputFiles('#inKml', [DATOS + 'pendientes_rangos.kml']); await esperar(700);
@@ -908,7 +973,7 @@ async function modoSencillo() {
 }
 
 (async () => {
-  for (const t of [pkYNumeros, geometriaYPendientes, actuacionesYBorradores, tramoAndandoYRepetir, bc3, paqueteYEnvio, toquesYBarras, borradoresYDictado, ronda4, ronda5, ronda6, ronda7, ronda8, ronda9, ronda10, copiaAutomatica, datosASalvo, importarVarios, variasEnTramo, ronda120, ronda1202, ronda1203, cauces, estilos, pendientesViejos, modoSencillo]) {
+  for (const t of [pkYNumeros, geometriaYPendientes, actuacionesYBorradores, tramoAndandoYRepetir, bc3, paqueteYEnvio, toquesYBarras, borradoresYDictado, ronda4, ronda5, ronda6, ronda7, ronda8, ronda9, ronda10, copiaAutomatica, datosASalvo, importarVarios, variasEnTramo, ronda120, ronda1202, ronda1203, cauces, estilos, ronda1206, pendientesViejos, modoSencillo]) {
     console.log(`\n— ${t.name}`);
     try { await t(); } catch (e) { ok(t.name + ' terminó sin excepciones', false, e.message.split('\n')[0]); }
   }

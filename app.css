@@ -780,8 +780,6 @@ body.simple .fabs > .fab:not(.main):not(.seguir){margin-right:5px}
 
 /* D5-6 · Los chips «Puntual aquí (un toque)» no aceptan toques durante 1,5 s pero se ven activos: el toque se pierde sin aviso.
    Misma señal que ya tiene la barra del tramo: atenuados mientras esperan (la fila se crea al abrir la ficha, así que la animación arranca sola) */
-@keyframes pqwait{from{opacity:.45}to{opacity:.45}}
-.chiprow.pts .mini{animation:pqwait 1.5s step-end 1}
 
 /* D5-11 · «Empezar tramo aquí»: el ✓ del tipo elegido pisa el texto («Limpieza de✓ cunetas») */
 .bigtypes .btn.on{padding-right:22px}
@@ -1016,3 +1014,9 @@ ul.plain{margin:6px 0;padding-left:20px}
 .pincol{display:flex;align-items:center;gap:8px;font-size:13px}
 .pincol input{width:36px;height:30px;padding:0;border:1px solid var(--line);border-radius:6px}
 .pin-sw.photoimp{background:#0ca678}
+/* 1.20.6 · resumen de mediciones: cabe en el móvil (nombre en varias líneas y desplazamiento si hace falta) */
+.sumwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.sumt td:first-child{white-space:normal;min-width:120px}
+/* 1.20.6 · el resumen fijo del tramo tapa todo el ancho de la ficha (antes asomaban por detrás botones y textos cortados) */
+#sheetBody .walksum{top:-18px;margin:-18px calc(-16px - var(--safe-r)) 10px calc(-16px - var(--safe-l));padding:14px 72px 10px 16px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:var(--bg);box-shadow:0 6px 10px -8px rgba(0,0,0,.45)}
+#sheet:has(.walksum) .sheet-x{position:sticky;z-index:6}

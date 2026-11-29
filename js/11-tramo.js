@@ -98,7 +98,7 @@ function showWalkBar() {
     el.innerHTML = `<span data-w="txt"></span><button class="mini pri" data-w="end">Terminar aquí</button><button class="mini" data-w="split" title="Guarda este tramo y empieza otro igual aquí">Guardar y seguir</button><button class="mini" data-w="x" aria-label="Cancelar tramo">✕</button>`;
     el.querySelector('[data-w=end]').onclick = () => walkEnd(false);
     el.querySelector('[data-w=split]').onclick = () => walkEnd(true);
-    el.querySelector('[data-w=x]').onclick = async () => { if (!walkAct || Date.now() - walkAct.shown < 1500) return; const prev = walkAct; walkAct = null; await DB.del('kv', 'walk').catch(() => {}); showWalkBar(); keepAwake(false);
+    el.querySelector('[data-w=x]').onclick = async () => { if (!walkAct || Date.now() - walkAct.shown < 400) return; const prev = walkAct; walkAct = null; await DB.del('kv', 'walk').catch(() => {}); showWalkBar(); keepAwake(false);
       showUndo(`Tramo de «${prev.draft.type}» cancelado`, async () => { if (prev.draft.obraId !== settings.activeObra) { toast('Ese tramo es de otra obra.'); return; } walkAct = { ...prev, shown: Date.now() }; await DB.put('kv', walkAct, 'walk'); showWalkBar(); keepAwake(true); }); }; }
   const d = walkAct.draft, here = livePkCur && livePkCur.rec.id === d.layerId && livePkCur.fi === d.featIdx && livePkT >= walkAct.t ? livePkCur.d : null;
   el.querySelector('[data-w=txt]').innerHTML = `<b>${esc(d._extra && d._extra.length ? [d.type, ...d._extra].map(shortType).join(' + ') : d.type)}</b><br>PK ${fmtPK(d.d0)}${here != null ? ` → ${fmtPK(here)} · ${fmtLen(Math.abs(here - d.d0))}` : ''}`;
@@ -108,7 +108,7 @@ function showWalkBar() {
 }
 async function walkEnd(split) {
   if (!walkAct) return;
-  if (Date.now() - (walkAct.shown || 0) < 1500) { if (Date.now() - (walkAct.shown || 0) > 400) toast('Vuelve a pulsar «Terminar aquí».', 2500); return; } // la barra acaba de aparecer bajo el dedo: un toque de más no termina el tramo
+  if (Date.now() - (walkAct.shown || 0) < 400) return; // la barra acaba de aparecer bajo el dedo: un toque de más no termina el tramo
   const d = walkAct.draft; let ctx = featOf(d);
   if (!ctx || !ctx.f) { // la capa se borró y se volvió a cargar: se busca por nombre
     const e = [...layers.values()].find(x => x.rec.type === 'kml' && x.rec.name === d.layerName && x.feats[d.featIdx] && x.feats[d.featIdx].name === d.traceName);
@@ -132,7 +132,7 @@ async function walkEnd(split) {
     actDraft = { ...d, _cont: endAt < startAt ? -1 : 1, _split: true, _zeroOk: d.d0 + '|' + d.d1 }; const ok = await saveAct();
     if (ok) showUndo(`Guardado: ${d.type} ${fmtPK(d.d0)}–${fmtPK(d.d1)}${walkAct ? '. Sigue el siguiente tramo.' : '. Fin del camino: no hay más tramo que seguir.'}`, async () => { if (d.obraId !== settings.activeObra) { toast('Ese tramo es de otra obra.'); return; } await DB.del('acts', d.id); acts.delete(d.id); drawActs(); walkAct = { ...prev, shown: Date.now() }; await DB.put('kv', walkAct, 'walk'); showWalkBar(); keepAwake(true); });
     return; }
-  d._walk = true; d._dir = endAt < startAt ? -1 : 1; actDraft = d; renderActEditor(); sheetOpenAt = Date.now() + 1150; // 1,5 s sin toques: el dedo que pulsó «Terminar» está sobre «Guardar»
+  d._walk = true; d._dir = endAt < startAt ? -1 : 1; actDraft = d; renderActEditor(); sheetOpenAt = Date.now() + 50; // 0,4 s sin toques: el dedo que pulsó «Terminar» está sobre «Guardar»
   setTimeout(() => { // se ve el tipo, los PK y, si cabe, la medida que falta (sin quedar nada bajo la ✕)
     const ty = $('#aType') && $('#aType').closest('.field');
     const it = actItem(d.type), f0 = it.fields.find(k => !(d.params && d.params[k] > 0)), el = f0 && $('#pf_' + f0);

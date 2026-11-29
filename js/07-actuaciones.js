@@ -15,11 +15,12 @@ const ACT_FIELDS = {
   lt: { l: 'Longitud de cada tubo', u: 'm', ph: 'p. ej. 6' },
   dot: { l: 'Dotación', u: 'kg/m²', ph: 'p. ej. 1,2' },
   pct: { l: 'Dotación de conglomerante', u: '%', ph: 'p. ej. 3' },
+  ds: { l: 'Densidad seca del suelo', u: 't/m³', ph: '1,9 si lo dejas vacío' },
   area: { l: 'Superficie', u: 'm²', ph: 'medida a mano' },
   vol: { l: 'Volumen', u: 'm³', ph: 'medido a mano' },
 };
 // Valores admitidos (para avisar de errores de tecleo: «-3», «99999999»…)
-const ACT_RANGE = { w: [0.1, 60], e: [0.5, 150], h: [0.1, 40], b: [0.05, 40], S: [0.1, 60], n: [1, 100000], dia: [50, 5000], lt: [0.5, 200], dot: [0.05, 20], pct: [0.5, 30], area: [0.1, 1e6], vol: [0.01, 1e6] };
+const ACT_RANGE = { w: [0.1, 60], e: [0.5, 150], h: [0.1, 40], b: [0.05, 40], S: [0.1, 60], n: [1, 100000], dia: [50, 5000], lt: [0.5, 200], dot: [0.05, 20], pct: [0.5, 30], ds: [1, 2.6], area: [0.1, 1e6], vol: [0.01, 1e6] };
 // [nombre, color, campos, opciones] · opciones: road (el ancho por defecto es el del camino), dens (t/m³), mat (lista de materiales/tipos), hint
 const ACT_CATS = [
   { id: 'veg', name: 'Desbroce y limpieza', items: [
@@ -40,7 +41,7 @@ const ACT_CATS = [
     ['Escarificado y compactación', '#bcaaa4', ['w'], { road: true }],
     ['Excavación / desmonte', '#795548', ['w', 'h'], { mat: ['Terreno compacto', 'Tránsito', 'Roca'] }],
     ['Terraplén / relleno', '#a67c52', ['w', 'h'], { mat: ['Material de la excavación', 'Material de préstamo'] }],
-    ['Estabilización de suelos', '#c0a16b', ['w', 'e', 'pct'], { road: true, mat: ['Con cal', 'Con cemento', 'Mecánica'] }],
+    ['Estabilización de suelos', '#c0a16b', ['w', 'e', 'pct', 'ds'], { road: true, conglo: true, mat: ['Con cal', 'Con cemento', 'Mecánica'], hint: 'Toneladas de conglomerante = volumen × densidad seca × %' }],
     ['Subbase de zahorra natural', '#d4b483', ['w', 'e'], { road: true, dens: 2.1 }],
     ['Otra actuación en la explanada', '#9e9d24', ['w'], { road: true }],
   ] },
@@ -51,11 +52,11 @@ const ACT_CATS = [
     ['Aglomerado asfáltico en frío', '#455a64', ['w', 'e'], { road: true, dens: 2.3 }],
     ['Tratamiento superficial', '#546e7a', ['w', 'dot'], { road: true, mat: ['Monocapa', 'Bicapa', 'Tricapa', 'Lechada bituminosa'], hint: 'Dotación de ligante (emulsión)' }],
     ['Riego de imprimación / adherencia', '#78909c', ['w', 'dot'], { road: true, mat: ['Imprimación', 'Adherencia', 'Curado'] }],
-    ['Bacheo', '#37474f', ['area', 'e'], { mat: ['Con aglomerado', 'Con hormigón', 'Con zahorra'] }],
+    ['Bacheo', '#37474f', ['area', 'e'], { mat: ['Con aglomerado', 'Con hormigón', 'Con zahorra'], matDens: { 'Con aglomerado': 2.4, 'Con hormigón': 2.4, 'Con zahorra': 2.25 } }],
   ] },
   { id: 'dren', name: 'Drenaje', items: [
     ['Cuneta en tierra', '#a1887f', [], { mat: ['Triangular', 'Trapecial'] }],
-    ['Cuneta revestida', '#1e88e5', ['b', 'e'], { dens: 2.4, mat: ['Hormigón triangular', 'Hormigón trapecial', 'Prefabricada'], hint: 'Anchura desarrollada y espesor del revestimiento' }],
+    ['Cuneta revestida', '#1e88e5', ['b', 'e'], { mat: ['Hormigón triangular', 'Hormigón trapecial', 'Prefabricada'], hint: 'Anchura desarrollada y espesor del revestimiento' }],
     ['Badén', '#00acc1', ['w', 'e'], { road: true, dens: 2.4, mat: ['Hormigón', 'Hormigón con escollera', 'Prefabricado'] }],
     ['Caño / obra de drenaje', '#3949ab', ['n', 'dia', 'lt'], { mat: ['Tubo de hormigón', 'Tubo de PEAD / PVC', 'Marco', 'Bóveda'] }],
     ['Paso salvacunetas', '#00897b', ['n', 'dia', 'lt'], {}],
@@ -63,7 +64,7 @@ const ACT_CATS = [
     ['Boquilla / aletas', '#5e35b1', ['n'], {}],
   ] },
   { id: 'cont', name: 'Muros, escolleras y contención', items: [
-    ['Escollera', '#8d6e63', ['h', 'b'], { hint: 'Altura y anchura media: volumen = altura × anchura × longitud', mat: ['Piedra 300–500 kg', 'Piedra 500–1000 kg', 'Hormigonada'] }],
+    ['Escollera', '#8d6e63', ['h', 'b'], { dens: 1.9, hint: 'Altura y anchura media: volumen = altura × anchura × longitud (peso con 1,9 t/m³ de escollera colocada)', mat: ['Piedra 300–500 kg', 'Piedra 500–1000 kg', 'Hormigonada'] }],
     ['Muro', '#757575', ['h', 'b'], { mat: ['Hormigón armado', 'Mampostería', 'Gaviones', 'Bloque'] }],
     ['Gaviones', '#9e9e9e', ['h', 'b'], {}],
     ['Barrera / bionda', '#e53935', [], { mat: ['Bionda metálica', 'Barrera mixta madera-metal', 'Pretil'] }],
@@ -95,6 +96,12 @@ const actTitle = a => `${a.type} ${SIDE_ABBR[a.side] || ''} · PK ${fmtPK(a.d0)}
 const actsSorted = () => [...acts.values()].sort((a, b) => (a.traceName || '').localeCompare(b.traceName || '') || a.d0 - b.d0);
 const MEAS_DEC = { L: 1, area: 1, vol: 2, t: 1 }; // mismos decimales en pantalla, CSV, KMZ e informes
 const nf = (v, d = 2) => (Math.round(v * 10 ** d) / 10 ** d).toLocaleString('es-ES', { maximumFractionDigits: d });
+// Densidad (t/m³) para pasar el volumen a toneladas. En la estabilización son las t de conglomerante: densidad seca × %
+function actDens(a) {
+  const it = actItem(a.type), p = a.params || {}, pos = k => (isFinite(p[k]) && p[k] > 0 ? +p[k] : null);
+  if (it.conglo) return pos('pct') ? (pos('ds') || 1.9) * pos('pct') / 100 : 0;
+  return (it.matDens && it.matDens[p.mat]) || it.dens || 0;
+}
 // Mediciones de una actuación a partir de su tramo y sus datos
 function actMeasure(a) {
   const it = actItem(a.type), p = a.params || {}, L = Math.max(0, a.d1 - a.d0), sidesK = a.side === 'ambos' ? 2 : 1;
@@ -106,13 +113,13 @@ function actMeasure(a) {
   else if (it.fields.includes('b') && it.fields.includes('e') && v('b')) m.area = L * v('b') * sidesK;
   if (v('vol')) m.vol = v('vol');
   else if (it.fields.includes('h') && it.fields.includes('b') && v('h') && v('b')) m.vol = L * v('h') * v('b') * sidesK;
-  else if (it.fields.includes('h') && v('w') && v('h')) m.vol = L * v('w') * v('h');
+  else if (it.fields.includes('h') && v('w') && v('h')) m.vol = L * v('w') * v('h') * sidesK; // excavación y terraplén: en cada margen
   else if (m.area && v('e')) m.vol = m.area * v('e') / 100;
-  if (m.vol && it.dens) m.t = m.vol * it.dens;
+  if (m.vol && actDens(a)) m.t = m.vol * actDens(a);
   if (m.area && v('dot')) m.kg = m.area * v('dot');
   if (v('n')) m.n = v('n'); else if (ACT_POINT.has(a.type) && (it.fields.includes('n') || !it.fields.some(k => ['area', 'vol'].includes(k)))) m.n = 1; // el bacheo (por superficie) no cuenta unidades // badén, entronque…: cada uno cuenta como 1 ud (pantalla, CSV, informe y BC3)
   if (v('n') && v('lt')) m.tubo = v('n') * v('lt');
-  if (!it.fields.length || it.custom || ['Limpieza de cunetas', 'Cuneta en tierra', 'Cuneta revestida', 'Barrera / bionda'].includes(a.type)) m.Lm = L * sidesK;
+  if (!it.fields.length || it.custom || ['Limpieza de cunetas', 'Cuneta en tierra', 'Cuneta revestida', 'Barrera / bionda', 'Desbroce de márgenes'].includes(a.type)) m.Lm = L * sidesK;
   return m;
 }
 function actFieldError(k, raw) {
@@ -127,7 +134,9 @@ function actMeasRows(a) {
   if (m.L > 0) r.push(['Longitud', fmtLen(m.L) + (m.Lm && m.sides > 1 ? ` (×2 márgenes = ${fmtLen(m.Lm)})` : '')]);
   if (m.area) r.push(['Superficie', nf(m.area, MEAS_DEC.area) + ' m²']);
   if (m.vol) r.push(['Volumen', nf(m.vol, MEAS_DEC.vol) + ' m³']);
-  if (m.t) r.push(['Peso estimado', nf(m.t, MEAS_DEC.t) + ` t (densidad ${nf(actItem(a.type).dens, 2)} t/m³)`]);
+  if (m.t) { const it = actItem(a.type), p = a.params || {};
+    r.push(it.conglo ? ['Conglomerante', nf(m.t, MEAS_DEC.t) + ` t ${p.mat === 'Con cemento' ? 'de cemento' : p.mat === 'Con cal' ? 'de cal' : ''} (${nf(+p.ds || 1.9, 2)} t/m³ × ${nf(+p.pct, 1)} %)`.replace('  ', ' ')]
+      : ['Peso estimado', nf(m.t, MEAS_DEC.t) + ` t (densidad ${nf(actDens(a), 2)} t/m³)`]); }
   if (m.kg) r.push(['Ligante', nf(m.kg, 0) + ' kg']);
   if (m.n) r.push(['Unidades', nf(m.n, 0) + ' ud']);
   if (m.tubo) r.push(['Tubo', nf(m.tubo, 1) + ' m' + (a.params && a.params.dia ? ` Ø ${a.params.dia} mm` : '')]);
@@ -568,7 +577,8 @@ function actsSummary(list) {
 }
 function summaryTableHtml(sum, escf = esc) {
   const c = (v, d) => (v ? nf(v, d) : '');
-  return `<table class="attrs sumt"><tr><th>Actuación</th><th>Nº</th><th>m</th><th>m²</th><th>m³</th><th>t</th><th>ud</th></tr>${sum.map(r => `<tr><td><span class="dot" style="background:${actColor(r.type)}"></span>${escf(r.type)}</td><td>${r.n}</td><td>${c(r.L, MEAS_DEC.L)}</td><td>${c(r.area, MEAS_DEC.area)}</td><td>${c(r.vol, MEAS_DEC.vol)}</td><td>${c(r.t, MEAS_DEC.t)}</td><td>${c(r.ud, 0)}</td></tr>`).join('')}</table>`;
+  const cols = [['m', 'L', MEAS_DEC.L], ['m²', 'area', MEAS_DEC.area], ['m³', 'vol', MEAS_DEC.vol], ['t', 't', MEAS_DEC.t], ['ud', 'ud', 0]].filter(k => sum.some(r => r[k[1]])); // solo las columnas con datos (cabe en el móvil)
+  return `<div class="sumwrap"><table class="attrs sumt"><tr><th>Actuación</th><th>Nº</th>${cols.map(k => `<th>${k[0]}</th>`).join('')}</tr>${sum.map(r => `<tr><td><span class="dot" style="background:${actColor(r.type)}"></span>${escf(r.type)}</td><td>${r.n}</td>${cols.map(k => `<td>${c(r[k[1]], k[2])}</td>`).join('')}</tr>`).join('')}</table></div>`;
 }
 function actList() {
   const list = actsSorted();
@@ -581,7 +591,7 @@ function actList() {
       : '<p class="empty">Todavía no hay actuaciones. Toca una traza y pulsa «Nueva actuación en esta traza».</p>'}
     ${[...byTrace].map(([t, arr]) => `<details class="tgroup" open><summary>${esc(t)} <small>${arr.length}</small></summary>${ACT_CATS.map(c => { const xs = arr.filter(a => actItem(a.type).cat === c.id); return xs.length ? `<div class="cgroup"><div class="cname">${esc(c.name)}</div>${xs.map(a => { const mr = actMeasRows(a).filter(([k]) => k !== 'Longitud').map(([, v]) => v.split(' (')[0]).slice(0, 2).join(' · ');
       return `<div class="nrow" data-act="${a.id}"><span class="dot" style="background:${actColor(a.type)}"></span>
-      <span class="t"><b>${esc(a.type)} · ${SIDE_ABBR[a.side] || ''}${a.prio === 'alta' ? ' <span class="prio">alta</span>' : ''}</b><small>PK ${fmtPK(a.d0)}${a.d1 > a.d0 ? '–' + fmtPK(a.d1) + ' · ' + fmtLen(a.d1 - a.d0) : ' · puntual'}${mr ? ' · ' + mr : ''} · ${(a.media || []).length} fotos</small></span></div>`; }).join('')}</div>` : ''; }).join('')}</details>`).join('')}
+      <span class="t"><b>${esc(a.type)} · ${SIDE_ABBR[a.side] || ''}${a.prio === 'alta' ? ' <span class="prio">alta</span>' : ''}</b><small>PK ${fmtPK(a.d0)}${a.d1 > a.d0 ? '–' + fmtPK(a.d1) + ' · ' + fmtLen(a.d1 - a.d0) : ' · puntual'}${mr ? ' · ' + mr : ''} · ${(a.media || []).length ? plural((a.media || []).length, 'foto', 'fotos') : 'sin fotos'}</small></span></div>`; }).join('')}</div>` : ''; }).join('')}</details>`).join('')}
     ${list.length ? `<div class="acts"><button class="btn pri full" data-a="rep">${ICON.note}Informe de la visita</button><button class="btn" data-a="csv">Exportar a Excel (CSV)</button><button class="btn" data-a="bc3">Exportar a BC3</button></div>` : ''}`);
   b.querySelectorAll('[data-act]').forEach(r => r.onclick = () => { const a = acts.get(r.dataset.act); map.fitBounds(L.latLngBounds(a.coords).pad(0.4), { maxZoom: 18 }); viewAct(a.id); });
   b.querySelectorAll('[data-hc]').forEach(c => c.onclick = () => { const s = new Set(settings.actHideCats || []); s.has(c.dataset.hc) ? s.delete(c.dataset.hc) : s.add(c.dataset.hc); settings.actHideCats = [...s]; saveSettings(); drawActs(); actList(); });

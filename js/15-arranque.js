@@ -49,9 +49,9 @@ $('#fabNote').onclick = () => {
   b.querySelector('[data-a=act]').onclick = () => { closeSheet(); newActHere(); };
   const ws = b.querySelector('[data-a=wstart]'); if (ws) ws.onclick = () => walkStartSheet();
   b.querySelector('[data-a=close]').onclick = () => closeSheet();
-  sheetOpenAt = Date.now() + 550; // la ficha «+» aparece bajo el dedo que pulsó «+»: 0,9 s sin toques (dobles y triples toques)
+  sheetOpenAt = Date.now() + 50; // la ficha «+» aparece bajo el dedo que pulsó «+»: 0,4 s sin toques (doble toque)
   b.querySelectorAll('[data-wq]').forEach(x => x.onclick = () => walkStartSheet({ type: x.dataset.wq }));
-  { const t0 = Date.now(); b.querySelectorAll('[data-pq]').forEach(x => x.onclick = () => { if (Date.now() - t0 < 1500) { if (Date.now() - t0 > 500) toast('Vuelve a tocar para apuntarlo.', 2500); return; } quickPoint(x.dataset.pq); }); } // se guardan al tocar: 1,5 s sin toques al abrir // un toque de más al abrir no crea nada // tipo ya elegido: solo falta «Empezar»
+  { const t0 = Date.now(); b.querySelectorAll('[data-pq]').forEach(x => x.onclick = () => { if (Date.now() - t0 < 400) return; quickPoint(x.dataset.pq); }); } // se guardan al tocar: 0,4 s sin toques al abrir (el dedo que pulsó «+»); si sobra, «Deshacer» // un toque de más al abrir no crea nada // tipo ya elegido: solo falta «Empezar»
   const we = b.querySelector('[data-a=wend]'); if (we) we.onclick = () => { closeSheet(); if (walkAct) walkAct.shown = 0; walkEnd(false); };
   const rp = b.querySelector('[data-a=rep]'); if (rp) rp.onclick = () => repeatLastAct();
   const rw = b.querySelector('[data-a=repw]'); if (rw) rw.onclick = () => repeatWalk();

@@ -119,7 +119,7 @@ const CATALOG_GROUPS = [
     DERA('DERA_g10_infra_energetica', 'g10_15_PlantaGas', 'Plantas de gas'),
     DERA('DERA_g10_infra_energetica', 'g10_03_PlantaSolar', 'Plantas solares'),
     DERA('DERA_g10_infra_energetica', 'g10_02_ParqueEolico', 'Parques eólicos'),
-    DERA('DERA_g09_transport_com', 'g09_26_Antena', 'Antenas de telecomunicación'),
+    DERA('DERA_g9_transport_com', 'g09_26_Antena', 'Antenas de telecomunicación'),
   ] },
   { id: 'agua', name: 'Agua: dominio público hidráulico e inundabilidad', items: [
     MITECO('DPH_Estimado', 'DPH cartográfico (cauces)'),
@@ -162,7 +162,7 @@ const CATALOG_GROUPS = [
     DERA('DERA_g11_patrimonio', 'g11_07_Enp_RegimenProteccion', 'Espacios naturales protegidos', { opacity: 0.6 }),
     DERA('DERA_g11_patrimonio', 'g11_09_RedNatura_ZEC', 'Red Natura 2000 · ZEC', { opacity: 0.6 }),
     DERA('DERA_g11_patrimonio', 'g11_09_RedNatura_ZEPA', 'Red Natura 2000 · ZEPA', { opacity: 0.6 }),
-    DERA('DERA_g11_patrimonio', 'g11_09_RedNatura_LIC', 'Red Natura 2000 · LIC', { opacity: 0.6 }),
+    DERA('DERA_g11_patrimonio', 'g11_09_RedNatura_LIC', 'Red Natura 2000 · LIC (histórico: en Andalucía ya son ZEC)', { opacity: 0.6 }),
     DERA('DERA_g11_patrimonio', 'g11_15_Montes', 'Montes públicos', { opacity: 0.6 }),
     DERA('DERA_g11_patrimonio', 'g11_14_HumedalesRamsar', 'Humedales Ramsar', { opacity: 0.6 }),
     DERA('DERA_g11_patrimonio', 'g11_10_ReservaBiosfera', 'Reservas de la Biosfera', { opacity: 0.5 }),
@@ -192,7 +192,7 @@ const CATALOG = CATALOG_GROUPS.flatMap(g => g.items.map(i => ({ ...i, group: g.i
 const AFECCIONES_KIT = ['Demarcaciones hidrográficas (vertiente atlántica o mediterránea)', 'Red hidrográfica 1:10.000 (Junta, BCA10)', 'Cauces 1:25.000 (IGN, hidrografía del MTN25)', 'Líneas eléctricas', 'Subestaciones eléctricas', 'Gasoductos', 'Oleoductos', 'Red de carreteras', 'Ferrocarril',
   'Vías pecuarias (inventario REDIAM)', 'DPH cartográfico (cauces)', 'Zona de flujo preferente', 'Zona inundable T=100 años',
   'Conducciones de agua', 'Canales', 'Espacios naturales protegidos', 'Red Natura 2000 · ZEC', 'Red Natura 2000 · ZEPA',
-  'Montes públicos', 'Bienes protegidos (áreas)', 'Bienes protegidos (puntos)', 'Parcelas de Catastro'];
+  'Montes públicos', 'Bienes protegidos (áreas)', 'Entornos de protección de BIC', 'Parcelas de Catastro'];
 
 /* ---------------- Lectura de KML ---------------- */
 const byTag = (el, tag) => Array.from(el.getElementsByTagNameNS('*', tag));
@@ -590,7 +590,7 @@ async function deleteLayer(id) {
   const e = layers.get(id); if (!e) return;
   const pts = [...notes.values()].filter(n => n.layerId === id);
   const nActs = [...acts.values()].filter(a => a.layerId === id).length;
-  const extra = pts.length ? ` y sus ${pts.length} fotos` : '';
+  const extra = pts.length ? ` y ${pts.length === 1 ? 'su foto' : `sus ${pts.length} fotos`}` : '';
   if (!confirm(`¿Quitar la capa «${e.rec.name}»${extra} de la app?${nActs ? `\n\nSus ${nActs} actuaciones NO se borran: se quedan en la obra sin traza y se volverán a enlazar si vuelves a cargar ese KML.` : ''}`)) return;
   map.removeLayer(mapLayerOf(e));
   for (const n of pts) { await DB.del('notes', n.id); notes.delete(n.id); noteMarkers.delete(n.id); }

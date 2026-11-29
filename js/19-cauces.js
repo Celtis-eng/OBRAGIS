@@ -8,7 +8,9 @@
    Todo es orientativo: la delimitación del dominio público hidráulico la hace el organismo de cuenca. */
 const cauceLayer = L.layerGroup().addTo(map);
 const CAUCE_RE = /cauce|hidro|r[ií]o|arroyo|barranco|rambla|dph|watercourse|cursos? de agua/i;
-const SUPCUENCA_URL = 'https://wms.mapama.gob.es/sig/Agua/SupCuenca25x25/wms.aspx';
+// Servicio actual del MITECO (GeoServer) y, de reserva, el antiguo (en 2026 devolvía error)
+const SUPCUENCA_URLS = ['https://gis.miteco.gob.es/geoserver/agua/Sup25x25/wms', 'https://wms.mapama.gob.es/sig/Agua/SupCuenca25x25/wms.aspx'];
+let supUrl = null;
 let cauceRes = null; // último análisis (para guardar como KML o exportar)
 // proyección local en metros (suficiente para distancias de cientos de metros)
 function cProj(lat0) { const kx = Math.cos(lat0 * Math.PI / 180) * 111320, ky = 110540; return { p: (lat, lng) => [lng * kx, lat * ky], u: (x, y) => [y / ky, x / kx] }; }
@@ -145,14 +147,23 @@ let supLayer = null;
 async function cuencaVertiente(list) {
   if (!list.length) return;
   try {
-    if (!supLayer) { const caps = new DOMParser().parseFromString(await httpGetText(`${SUPCUENCA_URL}?SERVICE=WMS&REQUEST=GetCapabilities`), 'application/xml');
-      const names = byTag(caps, 'Layer').filter(l => l.getAttribute('queryable') === '1').map(l => { const n = [...l.children].find(c => c.localName === 'Name'); return n ? n.textContent.trim() : ''; }).filter(Boolean);
-      supLayer = names[names.length - 1] || null; }
+    for (const u of supUrl ? [supUrl] : SUPCUENCA_URLS) { // el primer servicio que responda con una capa consultable
+      if (supLayer) break;
+      try {
+        const txt = await httpGetText(`${u}?SERVICE=WMS&REQUEST=GetCapabilities`); if (/ExceptionReport|ServiceException/i.test(txt)) continue;
+        const caps = new DOMParser().parseFromString(txt, 'application/xml');
+        const names = byTag(caps, 'Layer').filter(l => l.getAttribute('queryable') === '1').map(l => { const n = [...l.children].find(c => c.localName === 'Name'); return n ? n.textContent.trim() : ''; }).filter(Boolean);
+        if (names.length) { supLayer = names[names.length - 1]; supUrl = u; }
+      } catch (e) { /* probar el siguiente */ }
+    }
     if (!supLayer) return;
-    const rec = { url: SUPCUENCA_URL, layers: supLayer };
+    const rec = { url: supUrl, layers: supLayer };
     await Promise.all(list.map(async v => { try {
       const rows = parseInfo(await httpGetText(featureInfoUrl(rec, L.latLng(v.q.lat, v.q.lng), 'text/html')), 'html').flat();
-      const num = rows.map(([k, val]) => ({ k: String(k), n: parseNum(String(val).replace(/[^\d.,-]/g, '')) })).find(x => isFinite(x.n) && x.n >= 0);
+      // el valor por el NOMBRE del campo (superficie, área, cuenca o el valor del ráster); nunca identificadores ni códigos
+      const cand = rows.map(([k, val]) => ({ k: String(k), n: parseNum(String(val).replace(/[^\d.,-]/g, '')) }))
+        .filter(x => isFinite(x.n) && x.n >= 0 && !/(^|_)(id|fid|objectid|gid|cod|codigo|code)(_|$)/i.test(x.k));
+      const num = cand.find(x => /sup|area|cuenca|km|gray_index|value|valor/i.test(x.k)) || (cand.length === 1 ? cand[0] : null);
       if (num) v.cuenca = /m2|m²|metros/i.test(num.k) ? num.n / 1e6 : /ha\b|hect/i.test(num.k) ? num.n / 100 : num.n; // km² salvo que diga otra unidad
     } catch (e) { /* sin dato */ } }));
   } catch (e) { /* el servicio no responde: sin superficie de cuenca */ }

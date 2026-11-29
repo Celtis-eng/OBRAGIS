@@ -13,7 +13,7 @@ function geoErr(e) {
     : e && e.code === 3 ? 'El GPS tarda en responder. Prueba al aire libre.' : 'No se pudo obtener la posición.';
 }
 function onPos(p) {
-  lastPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };
+  lastPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; geoQuiet = false;
   if (drawing && drawing.gps) drawGpsPoint(lastPos);
   const ll = [lastPos.lat, lastPos.lng];
   if (!meMarker) {
@@ -28,10 +28,16 @@ function onPos(p) {
   else if (walkHere() && $("#sheet").hidden && !map.getBounds().pad(-0.25).contains(ll)) map.panTo(ll, { animate: true }); // con un tramo en marcha, el mapa acompaña
   updateLivePK();
 }
+let geoQuiet = false;
+// Al abrir el primer plano, la posición y la franja de PK se activan solas (si el GPS falla o no hay permiso, sin avisos)
+function autoWatch() { if (watchId !== null || !navigator.geolocation) return; geoQuiet = true; startWatch(); }
 function startWatch() {
   if (!navigator.geolocation) { toast('Este dispositivo no ofrece posición GPS.'); return false; }
   if (watchId === null) {
-    watchId = navigator.geolocation.watchPosition(onPos, e => { $('#fabLocate').classList.remove('wait'); if (!(lastPos && Date.now() - lastPos.t < 30000)) toast(geoErr(e), 6000); }, // fallos pasajeros del GPS: no se avisa si hay posición reciente
+    watchId = navigator.geolocation.watchPosition(onPos, e => { $('#fabLocate').classList.remove('wait');
+      if (e && e.code === 1 && watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; } // permiso denegado: al tocar la diana se vuelve a pedir
+      if (geoQuiet) { geoQuiet = false; return; } // arranque automático: sin avisos
+      if (!(lastPos && Date.now() - lastPos.t < 30000)) toast(geoErr(e), 6000); }, // fallos pasajeros del GPS: no se avisa si hay posición reciente
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   }
   return true;

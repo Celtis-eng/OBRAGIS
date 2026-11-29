@@ -68,7 +68,7 @@ async function importFiles(files) {
       await relinkOrphanActs(last);
     } catch (e) { const msg = String(e.message || 'no se pudo leer'); toast(msg.startsWith(file.name) ? msg : `${file.name}: ${/zip|central directory|end of data|corrupt/i.test(msg) ? 'el fichero está dañado o no es un KMZ/ZIP válido' : msg}`, 6000); }
   }
-  if (last) map.fitBounds(last.group.getBounds().pad(0.1), { maxZoom: 18 });
+  if (last) { map.fitBounds(last.group.getBounds().pad(0.1), { maxZoom: 18 }); autoWatch(); }
   drawPK();
   if (!$('#drawer').hidden) renderDrawer();
 }
@@ -114,7 +114,7 @@ async function importPhotos(files) {
   }
   const fromExif = added.length - report.filter(x => x.ok).length;
   if (report.length) watermarkReport(report, fromExif, rec);
-  else toast(`${added.length} fotos situadas en el mapa (capa «${rec.name}»).`, 5000);
+  else toast(`${plural(added.length, 'foto situada', 'fotos situadas')} en el mapa (capa «${rec.name}»).`, 5000);
   if (!$('#drawer').hidden) renderDrawer();
 }
 function photoNote(rec, f, blob, o) {
@@ -481,7 +481,15 @@ function vertienteDe(feats) {
     return hit && !f.some(([k]) => /vertiente/i.test(k)) ? [['Vertiente', hit[1]], ...f] : f; });
 }
 function parseInfo(text, fmt, rec) { const out = parseInfo0(text, fmt); return rec && /demarcac/i.test(rec.layers || '') ? vertienteDe(out) : out; }
+// Respuesta de error de un servicio OGC (capa no válida, parámetros…): es un fallo del servicio, nunca un elemento encontrado
+function ogcError(text) {
+  const t = String(text || '').slice(0, 4000);
+  if (!/ServiceExceptionReport|ExceptionReport|<\s*(ows:)?(Service)?Exception\b|"exceptions"\s*:/i.test(t)) return null;
+  const m = t.match(/<(?:ows:)?(?:Service)?Exception[^>]*>([\s\S]*?)<\/(?:ows:)?(?:Service)?Exception/i) || t.match(/<(?:ows:)?ExceptionText>([\s\S]*?)<\//i) || t.match(/"text"\s*:\s*"([^"]+)"/);
+  return ((m && m[1]) || 'error del servicio').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+}
 function parseInfo0(text, fmt) {
+  const oe = ogcError(text); if (oe) { const e = new Error('Error del servicio: ' + oe); e.ogc = oe; throw e; }
   if (fmt === 'json') {
     const j = JSON.parse(text);
     return (j.features || []).map(f => Object.entries(f.properties || {}).filter(([k, v]) => v !== null && v !== '' && !HIDE_KEYS.test(k) && typeof v !== 'object'));
@@ -505,12 +513,13 @@ async function queryAfecciones(ll, list, opts = {}) {
   const render = () => {
     const box = $('#afecList'); if (!box) return;
     const hits = out.filter(o => o.html && o.html !== 'none' && !o.fail);
-    const fails = out.filter(o => o.fail);
+    const fails = out.filter(o => o.fail && !o.ogc), errs = out.filter(o => o.ogc);
     const pending = out.filter(o => !o.html).length;
     let h = hits.map(o => o.html).join('');
     if (pending) h += `<p class="hint">Consultando ${pending} capas…</p>`;
     else if (!hits.length) h += '<p class="hint">Ninguna de las capas consultadas tiene elementos en este punto. Si buscas algo fino, como una línea, acerca el mapa y vuelve a pulsar.</p>';
     if (fails.length) h += `<p class="hint">Sin respuesta: ${fails.map(o => `<a href="${esc(o.link)}" target="_blank" rel="noopener">${esc(o.e.rec.name)}</a>`).join(', ')}. Pulsa una para ver sus datos en el navegador.</p>`;
+    if (errs.length) h += `<p class="hint"><b>Error del servicio</b> (la capa no es válida o ha cambiado; no se ha podido revisar): ${errs.map(o => `${esc(o.e.rec.name)} <small>(${esc(o.ogc)})</small>`).join(', ')}.</p>`;
     box.innerHTML = h;
   };
   await Promise.all(out.map(async o => {
@@ -520,7 +529,7 @@ async function queryAfecciones(ll, list, opts = {}) {
       const feats = parseInfo(await httpGetText(featureInfoUrl(r, ll, fmt)), r.info, r);
       o.html = feats.length ? `<div class="afec-item"><b>${esc(r.name)}</b>${r.kind !== 'wmts' && o.withLegend ? `<div class="legend sm"><img src="${esc(legendUrl(r))}" alt="Leyenda de ${esc(r.name)}" onerror="this.parentNode.remove()"></div>` : ''}${feats.slice(0, 3).map(f => `<table class="attrs">${f.slice(0, 12).map(([k, v]) => `<tr>${k ? `<td>${esc(k)}</td>` : ''}<td${k ? '' : ' colspan="2"'}>${esc(String(v))}</td></tr>`).join('')}</table>`).join('')}</div>` : 'none';
     } catch (err) {
-      o.html = 'fail'; o.fail = true; o.link = link;
+      o.html = 'fail'; o.fail = true; o.link = link; if (err && err.ogc) o.ogc = err.ogc;
     }
     render();
   }));

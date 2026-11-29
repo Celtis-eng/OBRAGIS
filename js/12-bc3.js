@@ -16,6 +16,8 @@ function defaultUnit(it) {
   if (it.fields.includes('S')) return 'm2';
   if (it.fields.includes('h') && it.fields.includes('b')) return 'm3';
   if (it.fields.includes('w') && it.fields.includes('h')) return 'm3';
+  if (it.name === 'Cuneta revestida') return 'm'; // metros de cuneta, como en casi todas las bases
+  if (it.conglo) return 't'; // estabilización: t de conglomerante
   if (/aglomerado/i.test(it.name)) return 't';
   if (it.fields.includes('e') && it.dens) return 'm3';
   if (it.fields.includes('dot') || (it.fields.includes('w') && !it.fields.includes('e')) || it.fields.includes('area')) return 'm2';
@@ -48,8 +50,8 @@ function actQty(a, unit) {
   const pos = k => (isFinite(p[k]) && p[k] > 0 ? +p[k] : null);
   const fF = it.forma ? (ACT_FORMS[p.forma || 'tri'] || ACT_FORMS.tri)[1] : 1;
   const A = [[N, L, pos('w')], [1, L, pos('w')], [N, L, pos('b')], [N * fF, L, pos('S')]];
-  const V = [...A.map(c => [...c, pos('e') ? pos('e') / 100 : null]), [N, L, pos('b'), pos('h')], [1, L, pos('w'), pos('h')]];
-  const dens = it.dens || 0, dot = pos('dot') || 0;
+  const V = [...A.map(c => [...c, pos('e') ? pos('e') / 100 : null]), [N, L, pos('b'), pos('h')], [N, L, pos('w'), pos('h')]];
+  const dens = actDens(a), dot = pos('dot') || 0;
   let q = 0, C = [];
   switch (unit) {
     case 'm': q = m.tubo || m.Lm || m.L || 0; C = [[N, L], [1, L], [pos('n'), pos('lt')]]; break;
