@@ -909,6 +909,23 @@ async function ronda1206() { // 1.20.6: correcciones de la revisión de expertos
   ok('Sin errores', !errores.length, errores.join(' | '));
   await browser.close();
 }
+async function registro() { // 1.20.7: registro de errores que se guarda en el móvil y se puede enviar
+  const { browser, page: p, errores } = await abrir({ ancho: 400, alto: 820 });
+  await esperar(500);
+  await p.evaluate(() => { setTimeout(() => { throw new Error('fallo de prueba A'); }, 0); Promise.reject(new Error('fallo de prueba B')); toast('Aviso de prueba'); });
+  await esperar(2200);
+  const r1 = await p.evaluate(async () => ({ mem: LOGBUF.map(e => e.k + ':' + e.m), db: ((await DB.get('kv', 'log')) || []).length }));
+  ok('Registro: apunta errores, promesas sin capturar y mensajes', r1.mem.some(x => /error:.*fallo de prueba A/.test(x)) && r1.mem.some(x => /error:Sin capturar: fallo de prueba B/.test(x)) && r1.mem.some(x => /mensaje:Aviso de prueba/.test(x)) && r1.mem.some(x => /^inicio:OBRA-GIS v/.test(x)), JSON.stringify(r1.mem.slice(-6)));
+  ok('Registro: se guarda en el dispositivo', r1.db > 3, String(r1.db));
+  await p.reload(); await esperar(1500);
+  const r2 = await p.evaluate(() => LOGBUF.some(e => /fallo de prueba A/.test(e.m)) && LOGBUF.filter(e => e.k === 'inicio').length >= 2);
+  ok('Registro: sigue ahí después de cerrar y abrir la app', r2);
+  const dl = p.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+  const r3 = await p.evaluate(async () => { closeSheet(); registroSheet(); await new Promise(r => setTimeout(r, 500)); const t = $('#sheetBody').textContent; $('#sheetBody [data-a=send]').click(); return /errores? en los últimos 7 días/.test(t) && /fallo de prueba A/.test(t); });
+  const d = await dl; let txt = ''; if (d) { const fs = require('fs'); txt = fs.readFileSync(await d.path(), 'utf8'); }
+  ok('Registro: se ve en Ajustes y se envía como texto con versión y dispositivo', r3 && /Registro de OBRA-GIS v/.test(txt) && /fallo de prueba B/.test(txt), txt.slice(0, 200));
+  await browser.close();
+}
 async function cauces() { // 1.20.4: cruces con cauces, zona de servidumbre y policía, y vaguadas del terreno
   const { browser, page: p, errores } = await abrir({ ancho: 400, alto: 820 });
   await p.setInputFiles('#inKml', [DATOS + 'pendientes_rangos.kml']); await esperar(700);
@@ -973,7 +990,7 @@ async function modoSencillo() {
 }
 
 (async () => {
-  for (const t of [pkYNumeros, geometriaYPendientes, actuacionesYBorradores, tramoAndandoYRepetir, bc3, paqueteYEnvio, toquesYBarras, borradoresYDictado, ronda4, ronda5, ronda6, ronda7, ronda8, ronda9, ronda10, copiaAutomatica, datosASalvo, importarVarios, variasEnTramo, ronda120, ronda1202, ronda1203, cauces, estilos, ronda1206, pendientesViejos, modoSencillo]) {
+  for (const t of [pkYNumeros, geometriaYPendientes, actuacionesYBorradores, tramoAndandoYRepetir, bc3, paqueteYEnvio, toquesYBarras, borradoresYDictado, ronda4, ronda5, ronda6, ronda7, ronda8, ronda9, ronda10, copiaAutomatica, datosASalvo, importarVarios, variasEnTramo, ronda120, ronda1202, ronda1203, cauces, estilos, ronda1206, registro, pendientesViejos, modoSencillo]) {
     console.log(`\n— ${t.name}`);
     try { await t(); } catch (e) { ok(t.name + ' terminó sin excepciones', false, e.message.split('\n')[0]); }
   }

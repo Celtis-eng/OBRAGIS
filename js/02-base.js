@@ -139,6 +139,7 @@ function exifDate(s) { // "AAAA:MM:DD HH:MM:SS" en hora local
 /* ---------------- Interfaz: aviso, hoja inferior, panel ---------------- */
 let toastT;
 function toast(msg, ms = 3500) {
+  logEv('mensaje', msg);
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms);
 }
@@ -151,7 +152,7 @@ function openSheet(html, cls = '') {
   closeSheet(true);
   const title = (/<h2[^>]*>([\s\S]*?)<\/h2>/.exec(html) || [])[1] || html.slice(0, 80);
   if (wasHidden || title !== sheetTitle) sheetOpenAt = Date.now(); // ficha nueva bajo el dedo (también si sustituye a otra): se ignoran los toques de 350 ms
-  sheetTitle = title;
+  sheetTitle = title; logEv('ficha', title.replace(/<[^>]+>/g, '').trim().slice(0, 80));
   if (wasHidden) { armBack(); lastFocus = document.activeElement; } // «Atrás» la cierra · el foco vuelve aquí al cerrar
   urls.forEach(u => sheetCleanup.push(() => URL.revokeObjectURL(u)));
   if (/^Obteniendo posición/.test($('#toast').textContent)) $('#toast').hidden = true; // aviso ya resuelto

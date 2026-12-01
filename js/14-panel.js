@@ -155,6 +155,7 @@ async function renderDrawer() {
     <div class="field tech"><label for="selPkStep">Calibración general de los KML (distancia entre PK)</label><select id="selPkStep">${pkStepOptions(settings.pkStep || PK_STEP, false)}</select></div>
     <label class="opt"><input type="checkbox" id="chkStamp" ${settings.stamp ? 'checked' : ''}>Sellar fecha y coordenadas en las fotos que hago</label>
     <button class="btn full" id="btnEstilos" style="margin-top:8px">Etiquetas y marcadores: color, tamaño y forma…</button>
+    <button class="btn full" id="btnRegistro" style="margin-top:8px">Registro de errores${typeof logErrors === 'function' && logErrors() ? ` (${logErrors()} esta semana)` : ''}…</button>
     </details>
     <div class="version"><span>OBRA-GIS <b>v${APP_VERSION}</b> · ${NATIVE ? 'app Android' : 'versión web'}</span><button class="mini" data-t="news" type="button">Novedades</button><button class="mini" data-t="lic" type="button">Licencia</button><button class="mini" data-t="upd" type="button">Buscar actualización</button></div>
     <p class="hint">${storage}</p>`;
@@ -250,6 +251,7 @@ async function renderDrawer() {
   const sel = $('#selTravel'); sel.value = settings.travel; sel.onchange = () => { settings.travel = sel.value; saveSettings(); };
   $('#chkStamp').onchange = e => { settings.stamp = e.target.checked; saveSettings(); };
   $('#btnEstilos').onclick = () => estilosSheet();
+  $('#btnRegistro').onclick = () => registroSheet();
   $('#chkPK').onchange = e => { settings.pk = e.target.checked; saveSettings(); drawPK(); };
   $('#chkPKsub').onchange = e => { settings.pkSub = e.target.checked; saveSettings(); drawPK(); };
   $('#chkLive').onchange = e => { settings.livePK = e.target.checked; saveSettings(); livePkT = 0; updateLivePK(); };

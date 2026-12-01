@@ -6,9 +6,10 @@
 /* ---------------- Versión de la app ----------------
    Cambia APP_VERSION en cada entrega (también se usa como versión de la app Android).
    Formato MAYOR.MENOR.CORRECCIÓN: menor = función nueva, corrección = arreglo. */
-const APP_VERSION = '1.20.6';
-const APP_DATE = '2026-11-29';
+const APP_VERSION = '1.20.7';
+const APP_DATE = '2026-12-01';
 const CHANGELOG = [
+  ['1.20.7', '01/12/2026', 'Registro de errores (Menú › Ajustes): la app apunta lo que falla, los avisos y qué estabas haciendo, lo guarda en el móvil y lo puedes enviar con un toque para que se arregle con datos.'],
   ['1.20.6', '29/11/2026', 'Correcciones de la revisión de expertos. Mediciones: excavación y terraplén en «Ambos márgenes» cuentan los dos; desbroce de márgenes en metros ×2; estabilización con toneladas de cal o cemento (densidad seca 1,9 t/m³, editable); bacheo y escollera también en toneladas; cuneta revestida en metros. Al importar una obra que ya tienes, nuevo «Combinar» (recomendado): junta lo de los dos móviles, respeta lo borrado y se puede deshacer; «Reemplazar» pide confirmación. Afecciones: un error del servicio ya no sale como afección, la demarcación va como dato de contexto, se avisa de las capas que no se pueden consultar y se corrigen Antenas y la superficie de cuenca. La posición se activa sola al abrir el primer plano, los puntuales responden antes (0,4 s) y arreglos de textos y pantallas.'],
   ['1.20.5', '29/11/2026', 'Etiquetas y marcadores a tu gusto (Menú › Ajustes): color del texto y del fondo, tamaño, forma y si se ven, para los PK, las actuaciones, los anchos, los nombres de los elementos KML (nuevo) y los títulos de las anotaciones (nuevo); tamaño, forma y color de los marcadores. Las fotos importadas o añadidas desde la galería llevan otro color (verde azulado) para distinguirlas de las que haces con la app.'],
   ['1.20.4', '27/11/2026', 'Afecciones de agua: nuevas capas «Red hidrográfica 1:10.000 (Junta)» y «Cauces 1:25.000 (IGN)», también en el kit de afecciones. Nueva herramienta «Cauces y zona de policía» (menú → Herramientas): trae los cauces del IGN del entorno de las trazas, calcula dónde las cruza cada cauce (PK) y qué tramos van en zona de servidumbre (5 m) y de policía (100 m), y busca en el perfil del terreno las vaguadas por donde cruzan barrancos aunque no estén en ningún mapa (con la superficie de cuenca si el MITECO responde). Se guarda como capa KML o tabla.'],
@@ -91,3 +92,21 @@ const ICON = {
   kml: '<svg viewBox="0 0 24 24"><path d="M3 18l6-8 4 5 3-3 5 6"/></svg>',
   wms: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>',
 };
+
+/* ---------------- Registro de errores ----------------
+   Lo que falla (errores de la app, promesas rechazadas, console.error) y los avisos que ve el usuario se apuntan
+   desde el primer momento; js/22-registro.js los guarda en el dispositivo y permite enviarlos. */
+const LOGBUF = [], LOG_MAX = 500;
+function logEv(k, m, x) {
+  try {
+    LOGBUF.push({ t: Date.now(), k, m: String(m == null ? '' : m).slice(0, 600), ...(x ? { x: String(x).slice(0, 2000) } : {}) });
+    if (LOGBUF.length > LOG_MAX) LOGBUF.splice(0, LOGBUF.length - LOG_MAX);
+    if (typeof logSave === 'function') logSave();
+  } catch (e) { /* el registro nunca debe romper la app */ }
+}
+window.addEventListener('error', e => { if (e.target && e.target !== window) return; logEv('error', e.message || 'Error', (e.error && e.error.stack) || `${e.filename || ''}:${e.lineno || ''}:${e.colno || ''}`); });
+window.addEventListener('unhandledrejection', e => { const r = e.reason; logEv('error', 'Sin capturar: ' + ((r && r.message) || r), r && r.stack); });
+{ const ce = console.error.bind(console), cw = console.warn.bind(console);
+  const txt = a => a.map(v => (v && v.message) || (typeof v === 'object' ? (() => { try { return JSON.stringify(v).slice(0, 300); } catch (e) { return String(v); } })() : String(v))).join(' ');
+  console.error = (...a) => { logEv('error', txt(a), (a.find(v => v && v.stack) || {}).stack); ce(...a); };
+  console.warn = (...a) => { logEv('aviso', txt(a)); cw(...a); }; }

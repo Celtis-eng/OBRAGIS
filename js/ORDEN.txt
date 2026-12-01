@@ -19,3 +19,4 @@
 19-cauces.js
 20-estilos.js
 21-combinar.js
+22-registro.js

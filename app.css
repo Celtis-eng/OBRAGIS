@@ -1020,3 +1020,10 @@ ul.plain{margin:6px 0;padding-left:20px}
 /* 1.20.6 · el resumen fijo del tramo tapa todo el ancho de la ficha (antes asomaban por detrás botones y textos cortados) */
 #sheetBody .walksum{top:-18px;margin:-18px calc(-16px - var(--safe-r)) 10px calc(-16px - var(--safe-l));padding:14px 72px 10px 16px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:var(--bg);box-shadow:0 6px 10px -8px rgba(0,0,0,.45)}
 #sheet:has(.walksum) .sheet-x{position:sticky;z-index:6}
+/* 1.20.7 · registro de errores */
+.loglist{margin:8px 0;max-height:none}
+.logrow{border-bottom:1px solid var(--line);padding:6px 2px;font-size:13px;word-break:break-word}
+.logrow small{color:var(--muted)}
+.logrow.error{border-left:4px solid #e03131;padding-left:8px}
+.logrow.aviso{border-left:4px solid #f08c00;padding-left:8px}
+.logrow pre{white-space:pre-wrap;font-size:11px;margin:4px 0;color:var(--muted)}
